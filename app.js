@@ -4450,6 +4450,94 @@ const Sheet = ({ title, close, children }) => { useBackClose(close); return (
     </div>
   </div>
 ); };
+// ---- ⭐ 附近熱點：Google Places API (New) Nearby Search（按需查詢，只留在記憶體）----
+const HOT_TYPES = ["museum", "aquarium", "zoo", "amusement_park", "amusement_center", "tourist_attraction", "park", "art_gallery", "bowling_alley", "shopping_mall", "playground", "water_park", "wildlife_park", "historical_landmark"];
+const HOT_TYPES_SAFE = ["museum", "aquarium", "zoo", "amusement_park", "tourist_attraction", "park"];
+const hotCache = new Map();
+const hotLS = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+const hotSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+const hotMonth = () => new Date().toISOString().slice(0, 7);
+const hotUsage = () => { try { const u = JSON.parse(hotLS("gPlacesUsage", "{}")); return u.m === hotMonth() ? u.n : 0; } catch (e) { return 0; } };
+const hotAddUsage = () => hotSet("gPlacesUsage", JSON.stringify({ m: hotMonth(), n: hotUsage() + 1 }));
+const hotKm = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r; return 6371 * Math.hypot(x, y); };
+const HotspotSheet = ({ spot, close }) => {
+  const [key, setKey] = useState(() => hotLS("gPlacesKey", ""));
+  const [draft, setDraft] = useState("");
+  const [radius, setRadius] = useState(() => +hotLS("hotRadius", "5"));
+  const [minR, setMinR] = useState(() => +hotLS("hotMinR", "4"));
+  const [minN, setMinN] = useState(() => +hotLS("hotMinN", "300"));
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [used, setUsed] = useState(hotUsage());
+  const ck = spot.lat.toFixed(4) + "," + spot.lon.toFixed(4) + "," + radius;
+  useEffect(() => { hotSet("hotRadius", String(radius)); hotSet("hotMinR", String(minR)); hotSet("hotMinN", String(minN)); }, [radius, minR, minN]);
+  useEffect(() => {
+    if (!key) return;
+    if (hotCache.has(ck)) { setList(hotCache.get(ck)); return; }
+    let dead = false;
+    const run = async (types) => {
+      setBusy(true); setErr("");
+      if (hotUsage() >= 1000 && !window.confirm("本月已查 " + hotUsage() + " 次，超過 Google 免費額度（1,000 次）後會開始計費。還要查嗎？")) { setBusy(false); return; }
+      try {
+        const r = await fetch("https://places.googleapis.com/v1/places:searchNearby", { method: "POST",
+          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key,
+            "X-Goog-FieldMask": "places.id,places.displayName,places.rating,places.userRatingCount,places.location,places.primaryTypeDisplayName,places.googleMapsUri" },
+          body: JSON.stringify({ includedTypes: types, maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "zh-TW",
+            locationRestriction: { circle: { center: { latitude: spot.lat, longitude: spot.lon }, radius: radius * 1000 } } }) });
+        hotAddUsage(); if (!dead) setUsed(hotUsage());
+        const j = await r.json();
+        if (!r.ok) {
+          const msg = (j.error && j.error.message) || "HTTP " + r.status;
+          if (/type/i.test(msg) && types !== HOT_TYPES_SAFE) return run(HOT_TYPES_SAFE);
+          if (!dead) setErr(msg.slice(0, 120));
+        } else {
+          const out = (j.places || []).map((pl) => ({ id: pl.id, name: (pl.displayName && pl.displayName.text) || "", rating: pl.rating || 0, n: pl.userRatingCount || 0,
+            type: (pl.primaryTypeDisplayName && pl.primaryTypeDisplayName.text) || "", url: pl.googleMapsUri || "",
+            km: hotKm(spot.lat, spot.lon, pl.location.latitude, pl.location.longitude) }));
+          hotCache.set(ck, out); if (!dead) setList(out);
+        }
+      } catch (e) { if (!dead) setErr("連線失敗"); }
+      if (!dead) setBusy(false);
+    };
+    run(HOT_TYPES);
+    return () => { dead = true; };
+  }, [key, ck]);
+  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN).sort((a, b) => b.n - a.n);
+  const sel = { minHeight: 40, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 14, padding: "0 6px", background: "#fff", color: METRO.ink };
+  return (
+    <Sheet title={"⭐ 附近熱點・" + metroShort(spot.name)} close={close}>
+      {!key ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: 13, color: METRO.sub }}>貼上 Google Places API 金鑰（網站專用那組）。金鑰只存在這支手機的瀏覽器，不會上傳。</div>
+          <input type="password" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Places API 金鑰" aria-label="Places API 金鑰" style={{ ...sel, padding: "0 10px" }} />
+          <button onClick={() => { const k = draft.trim(); if (!k) return; hotSet("gPlacesKey", k); setKey(k); setDraft(""); }} style={{ minHeight: 44, borderRadius: 12, border: 0, background: METRO.ink, color: "#fff", fontFamily: "inherit", fontWeight: 900 }}>儲存金鑰</button>
+        </div>
+      ) : (
+        <>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+            <label>範圍 <select value={radius} onChange={(e) => setRadius(+e.target.value)} style={sel}>{[1, 3, 5, 10, 20].map((v) => <option key={v} value={v}>{v} km</option>)}</select></label>
+            <label>評分 ≥ <select value={minR} onChange={(e) => setMinR(+e.target.value)} style={sel}>{[3.5, 4, 4.3, 4.5].map((v) => <option key={v} value={v}>{v.toFixed(1)}</option>)}</select></label>
+            <label>評論 ≥ <select value={minN} onChange={(e) => setMinN(+e.target.value)} style={sel}>{[50, 100, 300, 1000, 3000].map((v) => <option key={v} value={v}>{v.toLocaleString()}</option>)}</select></label>
+          </div>
+          <div style={{ fontSize: 12, color: METRO.sub }}>本月已查 {used}／1,000 次（免費額度）・評分與評論數資料來源：Google</div>
+          {err && <div style={{ fontSize: 13, color: "#B3261E", fontWeight: 700 }}>⚠️ {err}</div>}
+          {busy && <div style={{ fontSize: 14, color: METRO.sub }}>查詢中…</div>}
+          {list && !busy && shown.length === 0 && <div style={{ fontSize: 14, color: METRO.sub }}>這個範圍內沒有符合門檻的地點，可以調低評分、評論數或放大範圍。</div>}
+          {shown.map((x) => (
+            <a key={x.id} href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" onClick={() => haptic()}
+              style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px", borderRadius: 14, border: `2px solid ${METRO.line}`, textDecoration: "none", color: METRO.ink }}>
+              <span style={{ fontSize: 16, fontWeight: 900 }}>{x.name}</span>
+              <span style={{ fontSize: 13 }}>⭐ {x.rating.toFixed(1)}（{x.n.toLocaleString()} 則評論）・{x.type || "景點"}・{x.km.toFixed(1)} km</span>
+              <span style={{ fontSize: 12, color: METRO.sub }}>點一下用 Google 地圖打開 ↗</span>
+            </a>
+          ))}
+          <button onClick={() => { if (window.confirm("要刪除這支手機上儲存的金鑰嗎？")) { hotSet("gPlacesKey", null); setKey(""); setList(null); } }} style={{ minHeight: 40, borderRadius: 12, border: `1px solid ${METRO.line}`, background: "#fff", color: METRO.sub, fontFamily: "inherit", fontSize: 13 }}>⚙️ 更換／刪除金鑰</button>
+        </>
+      )}
+    </Sheet>
+  );
+};
 const SosSheet = ({ close }) => (
   <Sheet title="周邊搜・順路找" close={close}>
     <div style={{ fontSize: 12, color: METRO.sub }}>用目前位置在 Google 地圖搜最近的店，開車時請讓副駕操作</div>
@@ -5338,8 +5426,9 @@ const StationPage = ({
 }) => {
   const isActiveDay = sim ? sim.dayIdx === dayIdx : st.phase === "trip" && st.dayIdx === dayIdx;
   const [ticketOpen, setTicketOpen] = useState(false);
+  const [hotOpen, setHotOpen] = useState(false);
   const [finderId, setFinderId] = useState(null);
-  useEffect(() => { setTicketOpen(false); setFinderId(null); }, [dayIdx, spotIdx]);
+  useEffect(() => { setTicketOpen(false); setFinderId(null); setHotOpen(false); }, [dayIdx, spotIdx]);
   const copyMapCode = () => {
     haptic();
     try { navigator.clipboard.writeText(s.mapCode.replace(/\s/g, "")); showToast(`MapCode ${s.mapCode} 已複製，可貼到租車導航`); }
@@ -5365,6 +5454,7 @@ const StationPage = ({
 
   return (
     <div style={{ paddingBottom: "calc(96px + env(safe-area-inset-bottom))" }}>
+      {hotOpen && <HotspotSheet spot={s} close={() => setHotOpen(false)} />}
       <div style={{ background: color, color: on, padding: "calc(12px + env(safe-area-inset-top)) 16px 18px", display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, flexWrap: "wrap" }}>
           <button onClick={() => { haptic(); go({ level: "ring" }, "root"); }} style={crumb(on)}>路線圖</button>
@@ -5381,6 +5471,7 @@ const StationPage = ({
         <div style={{ fontSize: 13, opacity: 0.9 }}>停留 {s.stay}・{s.actualDepTime ? `已於 ${s.actualDepTime} 出發${next ? "前往 " + metroShort(next.name) : ""}` : next ? `建議 ${minutesToTimeStr(depMin)} 前往 ${metroShort(next.name)}` : `建議 ${minutesToTimeStr(depMin)} 出發`}</div>
         <div style={{ display: "flex", gap: 8 }}>
           <a href={s.gmapLink} target="_blank" rel="noreferrer" style={hdrLink(on)}>地圖</a>
+          {typeof s.lat === "number" && <button onClick={() => { haptic(); setHotOpen(true); }} style={hdrLink(on)}>⭐ 附近熱點</button>}
           {s.mapCode && <button onClick={copyMapCode} style={hdrLink(on)}>MapCode {s.mapCode} ⧉</button>}
           {spotIdx > 0 && <button onClick={() => { haptic(); go({ level: "station", day: dayIdx, spot: spotIdx - 1 }, true); }} style={{ ...hdrLink(on), marginLeft: "auto" }}>‹ 上站</button>}
           {next && <button onClick={() => { haptic(); go({ level: "station", day: dayIdx, spot: spotIdx + 1 }, true); }} style={{ ...hdrLink(on), marginLeft: spotIdx > 0 ? 0 : "auto" }}>下站 ›</button>}

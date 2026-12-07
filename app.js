@@ -102,7 +102,7 @@ const isHotel = (name) => {
     "Hostel",
     "溫暖的家",
     // 山陰版：溫泉旅館與連鎖品牌
-    "旅館", "多美迎", "Dormy", "ドーミーイン", "萬翠樓", "ManSuiRou", "万翆楼", "里士滿", "Richmond", "Green Rich", "Royal Art", "ホテル",
+    "旅館", "多美迎", "Dormy", "ドーミーイン", "萬翠樓", "ManSuiRou", "万翆楼", "里士滿", "Richmond", "Green Rich", "APA", "アパホテル", "Royal Art", "ホテル",
   ];
   if (keywords.some((kw) => name.includes(kw))) return true;
   if (window.HOTEL_INFO && window.HOTEL_INFO.some((h) => name.includes(h.name)))

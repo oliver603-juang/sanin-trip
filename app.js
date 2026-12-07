@@ -1590,6 +1590,9 @@ const HotelDeskCard = () => {
                 車機 MapCode：<b className="text-gray-700">{h.mapCode}</b>
               </div>
             )}
+            {h.parking && (
+              <div className="mt-1 text-[11px] text-gray-500 leading-relaxed">🅿️ {h.parking}</div>
+            )}
           </div>
         ))}
       </div>

@@ -4503,6 +4503,7 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [used, setUsed] = useState(hotUsage());
+  const [active, setActive] = useState(null);
   useEffect(() => { hotSet("alongMode", mode); hotSet("alongCat", cat); hotSet("alongMax", String(maxMin)); hotSet("alongMinR", String(minR)); hotSet("alongMinN", String(minN)); }, [mode, cat, maxMin, minR, minN]);
   const rest = spots.slice(Math.max(0, cur)).filter((x) => typeof x.lat === "number");
   const cats = mode === "sight" ? KIDS_CATS : TREASURE;
@@ -4556,9 +4557,21 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
   const sel = { minHeight: 36, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 13, padding: "0 4px", background: "#fff", color: METRO.ink };
   const tab = (on) => ({ flex: 1, minHeight: 40, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 });
   const chip = (on) => ({ minHeight: 36, padding: "0 10px", borderRadius: 18, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700 });
+  const cardRefs = useRef({});
+  useEffect(() => { if (active && cardRefs.current[active]) cardRefs.current[active].scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [active]);
   if (!key) return <div style={{ fontSize: 12, color: METRO.sub, background: "#F7F4EE", borderRadius: 10, padding: "8px 10px" }}>要先存 Google Places 金鑰：到任一站點頁按「⭐ 附近熱點」貼上金鑰，回來就能沿路找。</div>;
+  const numOf = (x) => (x ? spots.indexOf(x) + 1 : 0);
+  const circ = (n) => <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 18, height: 18, padding: "0 3px", boxSizing: "border-box", borderRadius: 9, background: color, color: "#fff", fontFamily: MONO, fontSize: 11, fontWeight: 900, margin: "0 2px" }}>{n}</span>;
+  const letter = (i) => String.fromCharCode(65 + (i % 26));
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "#FBF9F5", border: `1px solid ${METRO.line}`, borderRadius: 14, padding: 10 }}>
+    <div className="rf-wrap" style={{ background: "#FBF9F5", border: `1px solid ${METRO.line}`, borderRadius: 14, padding: 10 }}>
+      <style>{`.rf-wrap{display:flex;flex-direction:column;gap:8px}.rf-map{height:42vh;min-height:260px}
+@media (min-width:820px){.rf-wrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;align-items:start}.rf-mapcol{position:sticky;top:0}.rf-map{height:min(70vh,640px)}}`}</style>
+      <div className="rf-mapcol" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <RouteFindMap spots={spots} cur={cur} color={color} items={shown} active={active} setActive={setActive} />
+        <div style={{ fontSize: 11, color: METRO.sub }}>{circ("1")} 是今天的站序；橘色 A、B、C… 是搜尋結果。點字母看它插在哪兩站之間（黑色點線＝繞路路線）。</div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
       <div style={{ display: "flex", gap: 6 }}>
         <button onClick={() => { haptic(); setMode("sight"); setCat(""); setMinR(4); setMinN(50); }} style={tab(mode === "sight")} aria-pressed={mode === "sight"}>⭐ 熱門景點（小學生）</button>
         <button onClick={() => { haptic(); setMode("treasure"); setCat(""); setMinR(3.5); setMinN(20); }} style={tab(mode === "treasure")} aria-pressed={mode === "treasure"}>🛍️ 挖寶店家</button>
@@ -4576,18 +4589,79 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
       {err && <div style={{ fontSize: 12, color: "#B3261E", fontWeight: 700 }}>⚠️ {err}</div>}
       {busy && <div style={{ fontSize: 13, color: METRO.sub }}>沿路查詢中…</div>}
       {list && !busy && shown.length === 0 && <div style={{ fontSize: 13, color: METRO.sub }}>沒有符合條件的地點，可以放寬繞路時間、評分或評論數。</div>}
-      {shown.map((x) => (
-        <div key={x.id} style={{ display: "flex", gap: 8, alignItems: "center", background: "#fff", border: `2px solid ${METRO.line}`, borderRadius: 12, padding: "8px 10px" }}>
+      {shown.map((x, i) => (
+        <div key={x.id} ref={(el) => { cardRefs.current[x.id] = el; }} onClick={() => setActive(x.id)} style={{ display: "flex", gap: 8, alignItems: "center", background: active === x.id ? "#FFF3E6" : "#fff", border: `2px solid ${active === x.id ? "#E8710A" : METRO.line}`, borderRadius: 12, padding: "8px 10px", cursor: "pointer" }}>
+          <span style={{ width: 26, height: 26, borderRadius: 13, background: "#E8710A", color: "#fff", fontWeight: 900, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{letter(i)}</span>
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-            <a href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" style={{ fontSize: 14, fontWeight: 900, color: METRO.ink, textDecoration: "none" }}>{x.name} ↗</a>
+            <a onClick={(e) => e.stopPropagation()} href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" style={{ fontSize: 14, fontWeight: 900, color: METRO.ink, textDecoration: "none" }}>{x.name} ↗</a>
             <span style={{ fontSize: 12 }}>{x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + "）" : "尚無評分"}・{x.type || "地點"}</span>
-            <span style={{ fontSize: 11, color: x.min <= 10 ? "#0B5E36" : "#8A5A00", fontWeight: 700 }}>繞路約 +{x.min} 分・{x.after ? metroShort(x.after.name) : ""}{x.before ? " → " + metroShort(x.before.name) : " 之後"}</span>
+            <span style={{ fontSize: 11, color: x.min <= 10 ? "#0B5E36" : "#8A5A00", fontWeight: 700 }}>繞路約 +{x.min} 分・插在{circ(numOf(x.after))}{x.after ? metroShort(x.after.name) : ""}之後{x.before ? <>，{circ(numOf(x.before))}{metroShort(x.before.name)} 之前</> : ""}</span>
           </div>
-          <button onClick={() => { haptic(); onPick(x); }} style={{ minHeight: 40, padding: "0 12px", borderRadius: 20, border: 0, background: color, color: "#fff", fontFamily: "inherit", fontSize: 13, fontWeight: 900, flexShrink: 0 }}>＋ 選這個</button>
+          <button onClick={(e) => { e.stopPropagation(); haptic(); onPick(x); }} style={{ minHeight: 40, padding: "0 12px", borderRadius: 20, border: 0, background: color, color: "#fff", fontFamily: "inherit", fontSize: 13, fontWeight: 900, flexShrink: 0 }}>＋ 選這個</button>
         </div>
       ))}
+      </div>
     </div>
   );
+};
+// 加一站 › 沿路找的地圖：今天路線（號碼）＋搜尋結果（字母），選中的結果畫出繞路線
+const RouteFindMap = ({ spots, cur, color, items, active, setActive }) => {
+  const el = useRef(null);
+  const mapRef = useRef(null);
+  const layers = useRef({});
+  const setActiveRef = useRef(setActive); setActiveRef.current = setActive;
+  useEffect(() => {
+    if (!el.current || typeof L === "undefined") return;
+    const map = L.map(el.current, { scrollWheelZoom: false });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    mapRef.current = map;
+    layers.current = { route: L.layerGroup().addTo(map), res: L.layerGroup().addTo(map), hi: L.layerGroup().addTo(map), markers: {} };
+    setTimeout(() => map.invalidateSize(), 60);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { map.invalidateSize(); if (layers.current.bounds) map.fitBounds(layers.current.bounds); }) : null;
+    if (ro) ro.observe(el.current);
+    return () => { if (ro) ro.disconnect(); map.remove(); mapRef.current = null; };
+  }, []);
+  const pin = (bg, txt, sz) => L.divIcon({ className: "", html: '<div style="width:' + sz + 'px;height:' + sz + 'px;border-radius:' + sz / 2 + 'px;background:' + bg + ';color:#fff;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);font:900 12px/' + (sz - 4) + 'px sans-serif;text-align:center">' + txt + "</div>", iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] });
+  // 路線＋站號
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    const g = layers.current.route; g.clearLayers();
+    const pts = [];
+    spots.forEach((x, i) => {
+      if (typeof x.lat !== "number") return;
+      const done = i < cur;
+      pts.push([x.lat, x.lon]);
+      L.marker([x.lat, x.lon], { icon: pin(done ? "#B8B2A7" : color, String(i + 1), 24), zIndexOffset: 500 }).addTo(g).bindTooltip((i + 1) + ". " + hotEsc(x.name), { direction: "top" });
+    });
+    if (pts.length > 1) L.polyline(pts, { color, weight: 4, opacity: 0.7, dashArray: "6 6" }).addTo(g);
+  }, [spots.map((x) => x.id).join(","), cur, color]);
+  // 搜尋結果（字母）
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    const g = layers.current.res; g.clearLayers(); layers.current.markers = {};
+    const pts = spots.filter((x) => typeof x.lat === "number").map((x) => [x.lat, x.lon]);
+    items.forEach((x, i) => {
+      const m = L.marker([x.lat, x.lon], { icon: pin("#E8710A", String.fromCharCode(65 + (i % 26)), 26), zIndexOffset: 800 }).addTo(g);
+      m.bindTooltip(String.fromCharCode(65 + (i % 26)) + ". " + hotEsc(x.name) + "（+" + x.min + " 分）", { direction: "top" });
+      m.on("click", () => setActiveRef.current(x.id));
+      layers.current.markers[x.id] = m;
+      pts.push([x.lat, x.lon]);
+    });
+    layers.current.bounds = pts.length > 1 ? L.latLngBounds(pts).pad(0.08) : null;
+    if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.08)); else if (pts.length) map.setView(pts[0], 12); else map.setView([35.0, 134.4], 8);
+  }, [items.map((x) => x.id).join(","), spots.length]);
+  // 選中的結果：畫「前一站 → 結果 → 下一站」繞路線
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    const g = layers.current.hi; g.clearLayers();
+    const x = items.find((y) => y.id === active); if (!x) return;
+    const line = [x.after, x, x.before].filter((y) => y && typeof y.lat === "number").map((y) => [y.lat, y.lon]);
+    if (line.length > 1) L.polyline(line, { color: "#1C1B19", weight: 5, opacity: 0.9, dashArray: "1 9", lineCap: "round" }).addTo(g);
+    L.circleMarker([x.lat, x.lon], { radius: 20, color: "#1C1B19", weight: 3, fill: false }).addTo(g);
+    const m = layers.current.markers[x.id]; if (m) m.openTooltip();
+    if (!map.getBounds().contains([x.lat, x.lon])) map.panTo([x.lat, x.lon]);
+  }, [active, items.map((y) => y.id).join(",")]);
+  return <div ref={el} className="rf-map" style={{ width: "100%", borderRadius: 12, border: `2px solid ${METRO.line}`, overflow: "hidden" }} />;
 };
 const hotEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const HotMap = ({ spot, items, radius }) => {
@@ -5274,8 +5348,10 @@ const InsertSheet = ({ day, dayIdx, spots, st, organize, close, openKeyModal, sh
     <Sheet title={`➕ 加一站到 ${day.date}`} close={close}>
       <button onClick={() => { haptic(); setFindOpen((v) => !v); }} style={{ minHeight: 44, borderRadius: 12, border: `2px solid ${METRO.colors[dayIdx]}`, background: findOpen ? METRO.colors[dayIdx] : "#fff", color: findOpen ? METRO.onColor[dayIdx] : METRO.ink, fontFamily: "inherit", fontSize: 14, fontWeight: 900, textAlign: "left", padding: "0 12px" }}>🔎 沿今天路線找景點／挖寶店 {findOpen ? "▲" : "▼"}</button>
       {findOpen && <RouteFinder spots={spots} cur={cur} color={METRO.colors[dayIdx]} onPick={(x) => {
-        setName(x.name); setGeo({ lat: x.lat, lon: x.lon, label: x.name + "（Google 地點）" }); setMode("suggest"); setFindOpen(false);
-        showToast("已選「" + x.name + "」，已切到繞路最少的位置，確認後按插入");
+        setName(x.name); setGeo({ lat: x.lat, lon: x.lon, label: x.name + "（Google 地點）" });
+        if (x.after && spots.indexOf(x.after) >= 0 && spots.indexOf(x.after) <= lastInsertable) { setMode("manual"); setAfterSid(x.after.sid || x.after.id); } else setMode("suggest");
+        setFindOpen(false);
+        showToast("已選「" + x.name + "」，插在第 " + (spots.indexOf(x.after) + 1) + " 站之後，確認後按插入");
       }} />}
       <div style={{ fontSize: 12, fontWeight: 900, color: METRO.sub }}>1　店名（或貼上 Google 地圖分享的文字）</div>
       <div style={{ display: "flex", gap: 6 }}>

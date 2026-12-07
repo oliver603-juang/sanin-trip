@@ -3833,7 +3833,7 @@ const MetroTab = ({
         </div>
       )}
       {view.level === "ring" && (
-        <RingHome {...common} gpsOn={gpsOn} gps={gps} enableGps={enableGps} openSettings={openSettings} openKeyModal={openKeyModal} twdJpyRate={twdJpyRate} setTwdJpyRate={setTwdJpyRate} showToast={showToast}
+        <RingHome {...common} planSync={organize && organize.planSync} gpsOn={gpsOn} gps={gps} enableGps={enableGps} openSettings={openSettings} openKeyModal={openKeyModal} twdJpyRate={twdJpyRate} setTwdJpyRate={setTwdJpyRate} showToast={showToast}
           openSim={() => setSimOpen(true)} shoppingList={shoppingList} />
       )}
       {view.level === "day" && <DayLine {...common} dayIdx={view.day} openDetail={openDetail} depart={depart} winterRoutes={winterRoutes} organize={organize} openKeyModal={openKeyModal} showToast={showToast} />}
@@ -4809,7 +4809,46 @@ const returnMode = (st, tripData) => {
   const left = timeToMinutes(retTime) - st.nowMin;
   return { retIdx: ret, retTime, left, spot: spots[ret] };
 };
-const RingHome = ({ tripData, st, now, go, gpsOn, gps, enableGps, openSettings, openSim, shoppingList, sim, delay, openKeyModal, twdJpyRate, setTwdJpyRate, showToast }) => {
+// ☁️ 行程同步狀態列＋設定
+const PlanSyncChip = ({ ps, showToast }) => {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [name, setName] = useState(() => hotLS("sync_name", ""));
+  const st = ps.status;
+  const lastApplied = useRef(st.applied || 0);
+  useEffect(() => { if (st.applied && st.applied !== lastApplied.current) { lastApplied.current = st.applied; showToast && showToast("☁️ 已同步其他裝置的行程修改"); } }, [st.applied]);
+  const color = st.state === "err" ? "#B3261E" : st.state === "warn" ? "#8A5A00" : st.state === "ok" ? "#0B5E36" : METRO.sub;
+  return (
+    <>
+      <button onClick={() => { haptic(); if (ps.code) ps.syncNow(); else setOpen(true); }}
+        style={{ margin: "0 16px 8px", minHeight: 40, borderRadius: 20, border: `1px solid ${METRO.line}`, background: "#fff", color, fontFamily: "inherit", fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", textAlign: "left" }}>
+        <span style={{ flex: 1 }}>{ps.code ? "☁️ 行程同步：" + (st.text || "準備中") : "☁️ 開啟行程同步（手機、電腦共用同一份行程）"}</span>
+        {ps.code && <span onClick={(e) => { e.stopPropagation(); haptic(); setOpen(true); }} style={{ fontSize: 16, padding: "4px 2px", color: METRO.sub }} aria-label="同步設定" role="button">⚙️</span>}
+      </button>
+      {open && (
+        <Sheet title="☁️ 行程同步" close={() => setOpen(false)}>
+          <div style={{ fontSize: 13, color: METRO.ink, lineHeight: "20px" }}>同步的內容：站點順序、加的站、略過、停留時間、每天出發時間。每台裝置輸入<b>同一組家庭密碼</b>就會自動互通（開 App、切回來、改行程後都會同步）。</div>
+          <div style={{ fontSize: 12, color: "#8A5A00", background: "#FFF6E3", borderRadius: 10, padding: "8px 10px", lineHeight: "18px" }}>⚠️ 第一次設定請先在「行程是對的那台」開啟，它的修改會成為雲端版本；之後其他裝置加入時會被雲端版本取代。<br />密碼至少 6 個字，第一次用的密碼會被記住，之後只接受同一組。</div>
+          {!ps.code ? (
+            <>
+              <input type="password" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="家庭密碼（至少 6 個字）" aria-label="家庭密碼" style={{ minHeight: 44, borderRadius: 12, border: `2px solid ${METRO.ink}`, padding: "0 12px", fontSize: 15, fontFamily: "inherit" }} />
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="這台裝置的名字（例：爸爸手機）" aria-label="裝置名字" style={{ minHeight: 44, borderRadius: 12, border: `1px solid ${METRO.line}`, padding: "0 12px", fontSize: 14, fontFamily: "inherit" }} />
+              <button onClick={() => { const c = draft.trim(); if (c.length < 6) { showToast && showToast("密碼至少 6 個字"); return; } hotSet("sync_name", name.trim() || null); ps.setCode(c); setDraft(""); setOpen(false); }}
+                style={{ minHeight: 48, borderRadius: 14, border: 0, background: METRO.ink, color: "#fff", fontFamily: "inherit", fontSize: 15, fontWeight: 900 }}>開啟同步</button>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: 13 }}>狀態：<span style={{ color, fontWeight: 700 }}>{st.text || "準備中"}</span></div>
+              <button onClick={() => { haptic(); ps.syncNow(); }} style={{ minHeight: 48, borderRadius: 14, border: 0, background: METRO.ink, color: "#fff", fontFamily: "inherit", fontSize: 15, fontWeight: 900 }}>立即同步</button>
+              <button onClick={() => { if (window.confirm("這台裝置要停止同步嗎？（行程會留在這台，不會刪除）")) { ps.setCode(""); setOpen(false); } }} style={{ minHeight: 44, borderRadius: 14, border: `1px solid ${METRO.line}`, background: "#fff", color: METRO.sub, fontFamily: "inherit", fontSize: 13 }}>這台停止同步／更換密碼</button>
+            </>
+          )}
+        </Sheet>
+      )}
+    </>
+  );
+};
+const RingHome = ({ planSync, tripData, st, now, go, gpsOn, gps, enableGps, openSettings, openSim, shoppingList, sim, delay, openKeyModal, twdJpyRate, setTwdJpyRate, showToast }) => {
   const [sheet, setSheet] = useState(null); // "sos" | "hotel"
   const rm = returnMode(st, tripData);
   const [fuelDone, setFuelDone] = useState(() => localStorage.getItem("metro_fuel") === "1");
@@ -4891,6 +4930,7 @@ const RingHome = ({ tripData, st, now, go, gpsOn, gps, enableGps, openSettings, 
         </button>
       </div>
 
+      {planSync && <PlanSyncChip ps={planSync} showToast={showToast} />}
       {/* 路線圖 */}
       <div style={{ margin: "0 16px", background: "#fff", borderRadius: 24, border: `1px solid ${METRO.line}`, padding: "10px 0 4px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 16px" }}>
@@ -6486,6 +6526,93 @@ function App() {
   const [skipMap, setSkipMap] = useState(() => { try { return JSON.parse(localStorage.getItem("metro_skip") || "{}"); } catch (e) { return {}; } });
   useEffect(() => { try { localStorage.setItem("metro_order", JSON.stringify(orderMap)); } catch (e) {} }, [orderMap]);
   useEffect(() => { try { localStorage.setItem("metro_skip", JSON.stringify(skipMap)); } catch (e) {} }, [skipMap]);
+  // ═══ ☁️ 行程同步（Cloudflare Pages Function /api/plan + KV）═══
+  // 單位：order:dayX、custom:dayX、skip、stays、start；每個單位記修改時間，新的贏
+  const [planCode, setPlanCodeState] = useState(() => hotLS("planCode", ""));
+  const [planStatus, setPlanStatus] = useState(() => ({ state: hotLS("planCode", "") ? "idle" : "off", text: hotLS("planLast", "") ? "上次同步 " + hotLS("planLast", "") : "" }));
+  const planTs = useRef((() => { try { return JSON.parse(hotLS("planTs", "{}")); } catch (e) { return {}; } })());
+  const planUnits = () => {
+    const u = { skip: skipMap, stays, start: dayStartTimes };
+    window.RAW_KML_DATA.forEach((d) => { u["order:" + d.dayId] = orderMap[d.dayId] || null; u["custom:" + d.dayId] = customSpots[d.dayId] || null; });
+    return u;
+  };
+  const planSer = (v) => JSON.stringify(v === undefined ? null : v);
+  const planLastSer = useRef(null);
+  const planBusy = useRef(false);
+  const planPushTimer = useRef(null);
+  const planUnitsRef = useRef(planUnits); planUnitsRef.current = planUnits;
+  const planCodeRef = useRef(planCode); planCodeRef.current = planCode;
+  const planSaveTs = () => hotSet("planTs", JSON.stringify(planTs.current));
+  const planSync = async (quiet) => {
+    const code = planCodeRef.current;
+    if (!code || planBusy.current) return;
+    planBusy.current = true;
+    if (!quiet) setPlanStatus((p) => ({ ...p, state: "syncing", text: "同步中…" }));
+    try {
+      const hdr = { "x-family-code": code, "content-type": "application/json" };
+      const r = await fetch("/api/plan", { headers: hdr, cache: "no-store" });
+      if (r.status === 401) { setPlanStatus({ state: "err", text: "家庭密碼不對，請重新輸入" }); planBusy.current = false; return; }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const remote = (await r.json()).units || {};
+      const local = planUnitsRef.current();
+      const ts = planTs.current;
+      const push = {}; const apply = {};
+      new Set([...Object.keys(local), ...Object.keys(remote)]).forEach((k) => {
+        const lt = ts[k] || 0, rt = (remote[k] && remote[k].t) || 0;
+        if (rt > lt) { apply[k] = remote[k].v; ts[k] = rt; }
+        else if (lt > rt) push[k] = { t: lt, v: local[k] === undefined ? null : local[k], by: hotLS("sync_name", "") };
+        else if (!lt && !rt && local[k] && planSer(local[k]) !== "{}" ) { ts[k] = Date.now(); push[k] = { t: ts[k], v: local[k], by: hotLS("sync_name", "") }; } // 第一台裝置：把現有修改傳上去
+      });
+      const keys = Object.keys(apply);
+      if (keys.length) {
+        keys.forEach((k) => { planLastSer.current[k] = planSer(apply[k]); });
+        const perDay = (prefix, setter) => {
+          const ks = keys.filter((k) => k.startsWith(prefix)); if (!ks.length) return;
+          setter((prev) => { const n = { ...prev }; ks.forEach((k) => { const d = k.slice(prefix.length); if (apply[k] == null) delete n[d]; else n[d] = apply[k]; }); return n; });
+        };
+        perDay("order:", setOrderMap); perDay("custom:", setCustomSpots);
+        if ("skip" in apply) setSkipMap(apply.skip || {});
+        if ("stays" in apply) setStays(apply.stays || {});
+        if ("start" in apply) setDayStartTimes(apply.start || {});
+      }
+      if (Object.keys(push).length) {
+        const w = await fetch("/api/plan", { method: "PUT", headers: hdr, body: JSON.stringify({ units: push }) });
+        if (w.status === 401) { setPlanStatus({ state: "err", text: "家庭密碼不對，請重新輸入" }); planBusy.current = false; return; }
+        if (!w.ok) throw new Error("HTTP " + w.status);
+      }
+      planSaveTs();
+      const now = new Date(); const t = (now.getMonth() + 1) + "/" + now.getDate() + " " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+      hotSet("planLast", t);
+      setPlanStatus({ state: "ok", text: (keys.length ? "⬇ 已套用其他裝置的修改・" : Object.keys(push).length ? "⬆ 已上傳修改・" : "已是最新・") + t, applied: keys.length ? Date.now() : 0 });
+    } catch (e) {
+      setPlanStatus({ state: "warn", text: "離線或伺服器沒回應，連網後會自動再同步" });
+    }
+    planBusy.current = false;
+  };
+  // 本機修改 → 記時間、1.5 秒後上傳（套用雲端資料造成的變化不算本機修改）
+  useEffect(() => {
+    const cur = planUnits();
+    if (!planLastSer.current) { planLastSer.current = {}; Object.keys(cur).forEach((k) => { planLastSer.current[k] = planSer(cur[k]); }); return; }
+    let dirty = false;
+    Object.keys(cur).forEach((k) => {
+      const v = planSer(cur[k]);
+      if (planLastSer.current[k] !== v) { planLastSer.current[k] = v; planTs.current[k] = Date.now(); dirty = true; }
+    });
+    if (dirty) { planSaveTs(); clearTimeout(planPushTimer.current); planPushTimer.current = setTimeout(() => planSync(true), 1500); }
+  }, [orderMap, customSpots, skipMap, stays, dayStartTimes]);
+  // 開 App、切回前景、連上網路、每 45 秒（前景時）自動同步
+  useEffect(() => {
+    if (!planCode) return;
+    planSync();
+    const vis = () => { if (document.visibilityState === "visible") planSync(true); };
+    const on = () => planSync(true);
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("online", on);
+    const iv = setInterval(() => { if (document.visibilityState === "visible") planSync(true); }, 45000);
+    return () => { document.removeEventListener("visibilitychange", vis); window.removeEventListener("online", on); clearInterval(iv); };
+  }, [planCode]);
+  const setPlanCode = (c) => { hotSet("planCode", c || null); setPlanCodeState(c || ""); if (!c) setPlanStatus({ state: "off", text: "" }); };
+  const planSyncApi = { code: planCode, status: planStatus, setCode: setPlanCode, syncNow: () => planSync() };
   // 這一天「全部站」（原始＋自訂，含略過），照便利貼排序
   const composeDay = (day) => {
     const list = customSpots[day.dayId] || [];
@@ -7415,7 +7542,7 @@ function App() {
           runIntelAll={(dayIdx) => setIntelAllRequest({ t: Date.now(), dayIdx })}
           addCustomSpot={addCustomSpot}
           removeCustomSpot={removeCustomSpot}
-          organize={{ composeDay, moveSpotTo, toggleSkip, insertSpotAt, skipMap, setDayOrder }}
+          organize={{ composeDay, moveSpotTo, toggleSkip, insertSpotAt, skipMap, setDayOrder, planSync: planSyncApi }}
           addShoppingItem={addShoppingItem}
           intelAllRequest={intelAllRequest}
           simRequest={metroSimRequest}

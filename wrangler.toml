@@ -1,0 +1,8 @@
+# Cloudflare Pages 設定：行程同步用的 KV（functions/api/plan.js）
+name = "sanin-trip"
+pages_build_output_dir = "."
+compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "PLAN"
+id = "26c89d9bbf8945628a5614ea641e7128"

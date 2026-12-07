@@ -4460,41 +4460,66 @@ const hotMonth = () => new Date().toISOString().slice(0, 7);
 const hotUsage = () => { try { const u = JSON.parse(hotLS("gPlacesUsage", "{}")); return u.m === hotMonth() ? u.n : 0; } catch (e) { return 0; } };
 const hotAddUsage = () => hotSet("gPlacesUsage", JSON.stringify({ m: hotMonth(), n: hotUsage() + 1 }));
 const hotKm = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r; return 6371 * Math.hypot(x, y); };
+// 挖寶店用 Text Search（關鍵字比 Places 類型更準，例如「古着」「リサイクルショップ」）；每點一個分類查一次
+const TREASURE = [
+  { k: "stationery", icon: "✏️", label: "文具", q: "文房具店" },
+  { k: "craft", icon: "🧶", label: "手工藝品", q: "手作り 雑貨 工芸品 店" },
+  { k: "market", icon: "🧺", label: "市集", q: "マルシェ 朝市 市場" },
+  { k: "souvenir", icon: "🎁", label: "紀念品", q: "お土産 店" },
+  { k: "outlet", icon: "🏷️", label: "即期出清", q: "訳あり 激安 アウトレット 店" },
+  { k: "vintage", icon: "👕", label: "古著", q: "古着屋" },
+  { k: "reuse", icon: "♻️", label: "二手", q: "リサイクルショップ 中古" },
+];
 const HotspotSheet = ({ spot, close }) => {
   const [key, setKey] = useState(() => hotLS("gPlacesKey", ""));
   const [draft, setDraft] = useState("");
+  const [mode, setMode] = useState(() => hotLS("hotMode", "sight"));
+  const [cat, setCat] = useState(() => hotLS("hotCat", ""));
   const [radius, setRadius] = useState(() => +hotLS("hotRadius", "5"));
-  const [minR, setMinR] = useState(() => +hotLS("hotMinR", "4"));
-  const [minN, setMinN] = useState(() => +hotLS("hotMinN", "300"));
+  const [minR, setMinR] = useState(() => +hotLS(mode === "sight" ? "hotMinR" : "hotMinR2", mode === "sight" ? "4" : "3.5"));
+  const [minN, setMinN] = useState(() => +hotLS(mode === "sight" ? "hotMinN" : "hotMinN2", mode === "sight" ? "300" : "20"));
   const [list, setList] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [used, setUsed] = useState(hotUsage());
-  const ck = spot.lat.toFixed(4) + "," + spot.lon.toFixed(4) + "," + radius;
-  useEffect(() => { hotSet("hotRadius", String(radius)); hotSet("hotMinR", String(minR)); hotSet("hotMinN", String(minN)); }, [radius, minR, minN]);
+  const ck = mode + ":" + (mode === "sight" ? "" : cat) + ":" + spot.lat.toFixed(4) + "," + spot.lon.toFixed(4) + "," + radius;
+  useEffect(() => { // 兩種模式各自記住門檻（挖寶店評論通常少很多）
+    setMinR(+hotLS(mode === "sight" ? "hotMinR" : "hotMinR2", mode === "sight" ? "4" : "3.5"));
+    setMinN(+hotLS(mode === "sight" ? "hotMinN" : "hotMinN2", mode === "sight" ? "300" : "20"));
+    hotSet("hotMode", mode);
+  }, [mode]);
+  useEffect(() => { hotSet("hotRadius", String(radius)); hotSet(mode === "sight" ? "hotMinR" : "hotMinR2", String(minR)); hotSet(mode === "sight" ? "hotMinN" : "hotMinN2", String(minN)); hotSet("hotCat", cat); }, [radius, minR, minN, cat]);
   useEffect(() => {
-    if (!key) return;
+    setList(null); setErr("");
+    if (!key || (mode === "treasure" && !cat)) return;
     if (hotCache.has(ck)) { setList(hotCache.get(ck)); return; }
     let dead = false;
+    const FIELDS = "places.id,places.displayName,places.rating,places.userRatingCount,places.location,places.primaryTypeDisplayName,places.googleMapsUri";
     const run = async (types) => {
       setBusy(true); setErr("");
       if (hotUsage() >= 1000 && !window.confirm("本月已查 " + hotUsage() + " 次，超過 Google 免費額度（1,000 次）後會開始計費。還要查嗎？")) { setBusy(false); return; }
       try {
-        const r = await fetch("https://places.googleapis.com/v1/places:searchNearby", { method: "POST",
-          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key,
-            "X-Goog-FieldMask": "places.id,places.displayName,places.rating,places.userRatingCount,places.location,places.primaryTypeDisplayName,places.googleMapsUri" },
-          body: JSON.stringify({ includedTypes: types, maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "zh-TW",
-            locationRestriction: { circle: { center: { latitude: spot.lat, longitude: spot.lon }, radius: radius * 1000 } } }) });
+        const center = { latitude: spot.lat, longitude: spot.lon };
+        const t = TREASURE.find((x) => x.k === cat);
+        const r = mode === "sight"
+          ? await fetch("https://places.googleapis.com/v1/places:searchNearby", { method: "POST",
+              headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELDS },
+              body: JSON.stringify({ includedTypes: types, maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "zh-TW",
+                locationRestriction: { circle: { center, radius: radius * 1000 } } }) })
+          : await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST",
+              headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELDS },
+              body: JSON.stringify({ textQuery: t.q, pageSize: 20, languageCode: "zh-TW", regionCode: "JP",
+                locationBias: { circle: { center, radius: Math.min(radius, 50) * 1000 } } }) });
         hotAddUsage(); if (!dead) setUsed(hotUsage());
         const j = await r.json();
         if (!r.ok) {
           const msg = (j.error && j.error.message) || "HTTP " + r.status;
-          if (/type/i.test(msg) && types !== HOT_TYPES_SAFE) return run(HOT_TYPES_SAFE);
+          if (mode === "sight" && /type/i.test(msg) && types !== HOT_TYPES_SAFE) return run(HOT_TYPES_SAFE);
           if (!dead) setErr(msg.slice(0, 120));
         } else {
           const out = (j.places || []).map((pl) => ({ id: pl.id, name: (pl.displayName && pl.displayName.text) || "", rating: pl.rating || 0, n: pl.userRatingCount || 0,
             type: (pl.primaryTypeDisplayName && pl.primaryTypeDisplayName.text) || "", url: pl.googleMapsUri || "",
-            km: hotKm(spot.lat, spot.lon, pl.location.latitude, pl.location.longitude) }));
+            km: hotKm(spot.lat, spot.lon, pl.location.latitude, pl.location.longitude) })).filter((x) => x.km <= radius + 0.5);
           hotCache.set(ck, out); if (!dead) setList(out);
         }
       } catch (e) { if (!dead) setErr("連線失敗"); }
@@ -4503,8 +4528,10 @@ const HotspotSheet = ({ spot, close }) => {
     run(HOT_TYPES);
     return () => { dead = true; };
   }, [key, ck]);
-  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN).sort((a, b) => b.n - a.n);
+  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN).sort((a, b) => (mode === "sight" ? b.n - a.n : a.km - b.km));
   const sel = { minHeight: 40, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 14, padding: "0 6px", background: "#fff", color: METRO.ink };
+  const tab = (on) => ({ flex: 1, minHeight: 44, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 14, fontWeight: 900 });
+  const chip = (on) => ({ minHeight: 40, padding: "0 12px", borderRadius: 20, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 700 });
   return (
     <Sheet title={"⭐ 附近熱點・" + metroShort(spot.name)} close={close}>
       {!key ? (
@@ -4515,12 +4542,22 @@ const HotspotSheet = ({ spot, close }) => {
         </div>
       ) : (
         <>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => { haptic(); setMode("sight"); }} style={tab(mode === "sight")} aria-pressed={mode === "sight"}>⭐ 熱門景點</button>
+            <button onClick={() => { haptic(); setMode("treasure"); }} style={tab(mode === "treasure")} aria-pressed={mode === "treasure"}>🛍️ 挖寶店家</button>
+          </div>
+          {mode === "treasure" && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {TREASURE.map((t) => <button key={t.k} onClick={() => { haptic(); setCat(t.k); }} style={chip(cat === t.k)} aria-pressed={cat === t.k}>{t.icon} {t.label}</button>)}
+            </div>
+          )}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
             <label>範圍 <select value={radius} onChange={(e) => setRadius(+e.target.value)} style={sel}>{[1, 3, 5, 10, 20].map((v) => <option key={v} value={v}>{v} km</option>)}</select></label>
-            <label>評分 ≥ <select value={minR} onChange={(e) => setMinR(+e.target.value)} style={sel}>{[3.5, 4, 4.3, 4.5].map((v) => <option key={v} value={v}>{v.toFixed(1)}</option>)}</select></label>
-            <label>評論 ≥ <select value={minN} onChange={(e) => setMinN(+e.target.value)} style={sel}>{[50, 100, 300, 1000, 3000].map((v) => <option key={v} value={v}>{v.toLocaleString()}</option>)}</select></label>
+            <label>評分 ≥ <select value={minR} onChange={(e) => setMinR(+e.target.value)} style={sel}>{[0, 3, 3.5, 4, 4.3, 4.5].map((v) => <option key={v} value={v}>{v ? v.toFixed(1) : "不限"}</option>)}</select></label>
+            <label>評論 ≥ <select value={minN} onChange={(e) => setMinN(+e.target.value)} style={sel}>{[0, 5, 20, 50, 100, 300, 1000, 3000].map((v) => <option key={v} value={v}>{v ? v.toLocaleString() : "不限"}</option>)}</select></label>
           </div>
-          <div style={{ fontSize: 12, color: METRO.sub }}>本月已查 {used}／1,000 次（免費額度）・評分與評論數資料來源：Google</div>
+          <div style={{ fontSize: 12, color: METRO.sub }}>本月已查 {used}／1,000 次（免費額度）・評分與評論數資料來源：Google{mode === "treasure" ? "・依距離排序" : "・依評論數排序"}</div>
+          {mode === "treasure" && !cat && <div style={{ fontSize: 14, color: METRO.sub }}>選一個分類開始找（每點一個分類查一次）。</div>}
           {err && <div style={{ fontSize: 13, color: "#B3261E", fontWeight: 700 }}>⚠️ {err}</div>}
           {busy && <div style={{ fontSize: 14, color: METRO.sub }}>查詢中…</div>}
           {list && !busy && shown.length === 0 && <div style={{ fontSize: 14, color: METRO.sub }}>這個範圍內沒有符合門檻的地點，可以調低評分、評論數或放大範圍。</div>}
@@ -4528,7 +4565,7 @@ const HotspotSheet = ({ spot, close }) => {
             <a key={x.id} href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" onClick={() => haptic()}
               style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px", borderRadius: 14, border: `2px solid ${METRO.line}`, textDecoration: "none", color: METRO.ink }}>
               <span style={{ fontSize: 16, fontWeight: 900 }}>{x.name}</span>
-              <span style={{ fontSize: 13 }}>⭐ {x.rating.toFixed(1)}（{x.n.toLocaleString()} 則評論）・{x.type || "景點"}・{x.km.toFixed(1)} km</span>
+              <span style={{ fontSize: 13 }}>{x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + " 則評論）" : "尚無評分"}・{x.type || "店家"}・{x.km.toFixed(1)} km</span>
               <span style={{ fontSize: 12, color: METRO.sub }}>點一下用 Google 地圖打開 ↗</span>
             </a>
           ))}

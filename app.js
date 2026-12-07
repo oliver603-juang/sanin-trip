@@ -5305,11 +5305,83 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen }) => {
   }, [sig, color]);
   return <div ref={el} style={{ height: "60vh", minHeight: 320, borderRadius: 14, border: `2px solid ${METRO.line}`, overflow: "hidden", marginBottom: 8 }} />;
 };
+// 🔀 最短順序：每天固定點（飯店／取還車／機場／滑雪場／溫泉／晚餐超市）之間的站，用 DP 找最短開車順序
+// 距離＝直線 ×1.3 估算；「步行到…」與停車場後的站綁在前一站一起移動
+const routeKm = (a, b) => { const R = 6371, t = Math.PI / 180; const dLa = (b.lat - a.lat) * t, dLo = (b.lon - a.lon) * t;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * t) * Math.cos(b.lat * t) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)) * 1.3; };
+const OPT_FIXED = (x) => !!x.mapAnchor || isHotel(x.name) || /萬翠樓|還車|機場|取車|溫泉|浪漫湯|滑雪|永旺|イオン|MaxValu|マックスバリュ|LAMU|スーパー|超市/.test(x.name);
+const optPathKm = (start, list) => { let d = 0, p = start; list.forEach((x) => { if (typeof x.lat === "number") { if (p) d += routeKm(p, x); p = x; } }); return d; };
+const optimizeDay = (spots, start, keepUpTo = -1) => {
+  const blocks = [];
+  spots.forEach((x, i) => {
+    const walk = i > 0 && (/^步行到|^接泊到/.test(x.name) || /停車場|駐車場|[Pp]arking/.test(spots[i - 1].name));
+    if (walk && blocks.length) { const b = blocks[blocks.length - 1]; b.items.push(x); if (i <= keepUpTo) b.fixed = true; }
+    else blocks.push({ items: [x], fixed: i <= keepUpTo || OPT_FIXED(x) || typeof x.lat !== "number" });
+  });
+  const head = (b) => b.items.find((x) => typeof x.lat === "number"), tail = (b) => [...b.items].reverse().find((x) => typeof x.lat === "number");
+  const out = []; let prev = start; let seg = [];
+  const flush = (end) => {
+    const n = seg.length;
+    if (n > 1 && n <= 14) {
+      const D = (i, j) => routeKm(tail(seg[i]), head(seg[j]));
+      const N = 1 << n, dp = new Float64Array(N * n).fill(Infinity), par = new Int8Array(N * n).fill(-1);
+      for (let j = 0; j < n; j++) dp[(1 << j) * n + j] = prev ? routeKm(prev, head(seg[j])) : 0;
+      for (let m = 1; m < N; m++) for (let j = 0; j < n; j++) { const v = dp[m * n + j]; if (!(v < Infinity)) continue;
+        for (let k = 0; k < n; k++) if (!(m & (1 << k))) { const m2 = m | (1 << k), w = v + D(j, k); if (w < dp[m2 * n + k]) { dp[m2 * n + k] = w; par[m2 * n + k] = j; } } }
+      let best = -1, bv = Infinity; for (let j = 0; j < n; j++) { const w = dp[(N - 1) * n + j] + (end ? routeKm(tail(seg[j]), end) : 0); if (w < bv) { bv = w; best = j; } }
+      const ord = []; let m = N - 1, j = best; while (j >= 0) { ord.push(j); const pj = par[m * n + j]; m &= ~(1 << j); j = pj; }
+      ord.reverse().forEach((k) => out.push(...seg[k].items));
+    } else seg.forEach((b) => out.push(...b.items));
+    seg = [];
+  };
+  blocks.forEach((b) => { if (b.fixed) { flush(head(b)); out.push(...b.items); prev = tail(b) || prev; } else seg.push(b); });
+  flush(null);
+  return { order: out, before: optPathKm(start, spots), after: optPathKm(start, out) };
+};
+const OptimizeSheet = ({ day, dayIdx, spots, res, color, organize, close, showToast }) => {
+  const undoKey = "metro_order_undo_" + day.dayId;
+  const [undo] = useState(() => hotLS(undoKey, ""));
+  const save = res.before - res.after;
+  const pos = {}; spots.forEach((x, i) => { pos[x.sid || x.id] = i + 1; });
+  const skippedSids = () => organize.composeDay(window.RAW_KML_DATA[dayIdx]).filter((x) => x.skipped).map((x) => x.sid);
+  const apply = () => {
+    hotSet(undoKey, JSON.stringify(spots.map((x) => x.sid || x.id).concat(skippedSids())));
+    organize.setDayOrder(day.dayId, res.order.map((x) => x.sid || x.id).concat(skippedSids()));
+    showToast && showToast("已改成最短順序，時間已重算");
+    close();
+  };
+  const restore = () => { try { organize.setDayOrder(day.dayId, JSON.parse(undo)); } catch (e) {} hotSet(undoKey, null); showToast && showToast("已還原成上一次的順序"); close(); };
+  const btn = (bg, fg) => ({ minHeight: 48, borderRadius: 14, border: bg === "#fff" ? `2px solid ${METRO.line}` : 0, background: bg, color: fg, fontFamily: "inherit", fontSize: 15, fontWeight: 900 });
+  return (
+    <Sheet title={"🔀 最短順序・" + day.title} close={close}>
+      <div style={{ fontSize: 15, fontWeight: 900 }}>目前約 {Math.round(res.before)} km → 建議約 {Math.round(res.after)} km{save >= 1 ? `（省 ${Math.round(save)} km，約 ${Math.round(save / 45 * 60)} 分）` : "（已經是最短）"}</div>
+      <div style={{ fontSize: 12, color: METRO.sub, lineHeight: "18px" }}>📌 不動：飯店、取／還車、機場、滑雪場、溫泉、晚餐超市{dayIdx > 0 ? "；起點是前一晚飯店" : ""}。「步行到…」跟著前一站一起移。距離是直線 ×1.3 估算，沒算營業時間，套用後請看各站抵達時間。</div>
+      {save >= 1 && <DayMap spots={res.order.map((x) => ({ ...x, time: "" }))} start={res.start} color={color} cur={-1} doneUpTo={0} onOpen={() => {}} />}
+      {save >= 1 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          {res.order.map((x, i) => {
+            const was = pos[x.sid || x.id];
+            return (
+              <div key={x.sid || x.id} style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 14, padding: "4px 0", borderBottom: `1px solid ${METRO.line}` }}>
+                <span style={{ fontFamily: MONO, fontWeight: 900, color, minWidth: 22 }}>{i + 1}</span>
+                <span style={{ flex: 1 }}>{x.name}</span>
+                {was !== i + 1 && <span style={{ fontSize: 11, color: "#C2410C", fontWeight: 700, whiteSpace: "nowrap" }}>原第 {was} 站</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {save >= 1 && <button onClick={() => { haptic(); apply(); }} style={btn(color, "#fff")}>套用這個順序</button>}
+      {undo && <button onClick={() => { haptic(); restore(); }} style={btn("#fff", METRO.ink)}>↩️ 還原成套用前的順序</button>}
+    </Sheet>
+  );
+};
 const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRoutes, delay, edit, organize, openKeyModal, showToast, runIntelAll, openRadar }) => {
   const [organizing, setOrganizing] = useState(false);
   const exitOrganizing = () => setOrganizing(false);
   const [insertOpen, setInsertOpen] = useState(false);
   const [view, setView] = useState(() => hotLS("dayView", "list"));
+  const [optOpen, setOptOpen] = useState(false);
   useEffect(() => { hotSet("dayView", view); }, [view]);
   const pressTimer = useRef(null);
   const pressStart = () => { clearTimeout(pressTimer.current); pressTimer.current = setTimeout(() => { haptic(30); setOrganizing(true); }, 300); };
@@ -5325,6 +5397,15 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
   const wr = (winterRoutes || []).find((w) => w.dayId === day.dayId);
   const risk = wr ? { high: ["高風險", "#FFD2CC", "#8A1C12"], medium: ["中風險", "#FFE08A", "#5A4300"], low: ["低風險", "#CDEBD8", "#0B5E36"] }[wr.risk] : null;
   const prevHotel = dayIdx > 0 ? (window.HOTEL_INFO || [])[dayIdx - 1] : null;
+  const optRes = useMemo(() => {
+    if (isPastDay || !organize) return null;
+    const pd = dayIdx > 0 ? tripData[dayIdx - 1].spots : null;
+    const start = pd ? ([...pd].reverse().find((x) => isHotel(x.name) || /萬翠樓/.test(x.name)) || pd[pd.length - 1]) : null;
+    const r = optimizeDay(spots, start, isToday ? cur : -1);
+    r.start = start; return r;
+  }, [spots, dayIdx, isToday, cur, isPastDay]);
+  const optSave = optRes ? optRes.before - optRes.after : 0;
+  const optWorth = optSave >= 10 && optSave >= optRes.before * 0.1;
   const curRef = useRef(null);
   useEffect(() => {
     if (curRef.current) curRef.current.scrollIntoView({ block: "center", behavior: "instant" in document.documentElement.style ? "instant" : "auto" });
@@ -5400,8 +5481,16 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
               <button key={k} onClick={() => { haptic(); setView(k); }} aria-pressed={view === k}
                 style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${view === k ? color : METRO.line}`, background: view === k ? color : "#fff", color: view === k ? on : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 }}>{t}</button>
             ))}
+            {optRes && <button onClick={() => { haptic(); setOptOpen(true); }} style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900, marginLeft: "auto" }}>🔀 最短順序</button>}
           </div>
         )}
+        {!organizing && optWorth && (
+          <button onClick={() => { haptic(); setOptOpen(true); }} style={{ width: "100%", textAlign: "left", marginBottom: 12, background: "#FFF6E3", border: "2px solid #E89B00", borderRadius: 14, padding: "10px 12px", fontFamily: "inherit", color: "#5A4300" }}>
+            <div style={{ fontSize: 14, fontWeight: 900 }}>⚠️ 這天有折返：約 {Math.round(optRes.before)} km，最短約 {Math.round(optRes.after)} km</div>
+            <div style={{ fontSize: 12 }}>可省 {Math.round(optSave)} km（約 {Math.round(optSave / 45 * 60)} 分車程），點這裡看建議順序 ›</div>
+          </button>
+        )}
+        {optOpen && optRes && <OptimizeSheet day={day} dayIdx={dayIdx} spots={spots} res={optRes} color={color} organize={organize} close={() => setOptOpen(false)} showToast={showToast} />}
         {!organizing && view === "map" && (() => {
           const prevDay = dayIdx > 0 ? tripData[dayIdx - 1].spots : null;
           const start = prevDay && prevDay.length ? prevDay[prevDay.length - 1] : null;
@@ -7198,7 +7287,7 @@ function App() {
           runIntelAll={(dayIdx) => setIntelAllRequest({ t: Date.now(), dayIdx })}
           addCustomSpot={addCustomSpot}
           removeCustomSpot={removeCustomSpot}
-          organize={{ composeDay, moveSpotTo, toggleSkip, insertSpotAt, skipMap }}
+          organize={{ composeDay, moveSpotTo, toggleSkip, insertSpotAt, skipMap, setDayOrder }}
           addShoppingItem={addShoppingItem}
           intelAllRequest={intelAllRequest}
           simRequest={metroSimRequest}

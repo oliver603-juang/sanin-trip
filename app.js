@@ -5267,10 +5267,50 @@ const OrganizeList = ({ day, dayIdx, spots, cur, isToday, isPastDay, organize, s
   );
 };
 
+const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen }) => {
+  const el = useRef(null);
+  const openRef = useRef(onOpen); openRef.current = onOpen;
+  const sig = spots.map((x) => x.id + (x.time || "")).join(",") + "|" + cur + "|" + doneUpTo;
+  useEffect(() => {
+    if (!el.current || typeof L === "undefined") return;
+    const map = L.map(el.current, { scrollWheelZoom: false });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    const pts = [];
+    if (start && typeof start.lat === "number") {
+      pts.push([start.lat, start.lon]);
+      L.marker([start.lat, start.lon], { icon: L.divIcon({ className: "", html: '<div style="width:22px;height:22px;border-radius:11px;background:#8C8578;color:#fff;border:2px solid #fff;font:900 11px/18px sans-serif;text-align:center">起</div>', iconSize: [22, 22], iconAnchor: [11, 11] }) })
+        .addTo(map).bindPopup("<b>" + hotEsc(start.name) + "</b><br>起點");
+    }
+    spots.forEach((x, i) => {
+      if (typeof x.lat !== "number") return;
+      pts.push([x.lat, x.lon]);
+      const done = i < doneUpTo, here = i === cur;
+      const bg = here ? "#D93025" : done ? "#B8B2A7" : color;
+      const sz = here ? 30 : 26;
+      const html = '<div style="width:' + sz + 'px;height:' + sz + 'px;border-radius:' + sz / 2 + 'px;background:' + bg + ';color:#fff;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);font:900 13px/' + (sz - 4) + 'px sans-serif;text-align:center">' + (i + 1) + "</div>";
+      const nav = "https://www.google.com/maps/dir/?api=1&destination=" + x.lat + "," + x.lon;
+      L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "", html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] }), zIndexOffset: here ? 1000 : 0 }).addTo(map)
+        .bindPopup("<b>" + (i + 1) + ". " + hotEsc(x.name) + "</b><br>" + (x.time ? hotEsc(x.time) + " 抵達・" : "") + "停留 " + hotEsc(x.stay || "") +
+          '<div style="display:flex;gap:6px;margin-top:6px"><button data-open="' + i + '" style="min-height:34px;padding:0 10px;border-radius:17px;border:0;background:' + color + ';color:#fff;font-weight:900;font-family:inherit">看站點 ›</button>' +
+          '<a href="' + nav + '" target="_blank" rel="noreferrer" style="display:flex;align-items:center;min-height:34px;padding:0 10px;border-radius:17px;border:1px solid #ccc;text-decoration:none;color:#1767B3;font-weight:700">導航 ↗</a></div>');
+    });
+    if (pts.length > 1) L.polyline(pts, { color, weight: 4, opacity: 0.75, dashArray: "6 6" }).addTo(map);
+    map.on("popupopen", (e) => {
+      const b = e.popup.getElement() && e.popup.getElement().querySelector("button[data-open]");
+      if (b) b.onclick = () => openRef.current(+b.dataset.open);
+    });
+    if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.1)); else if (pts.length) map.setView(pts[0], 13); else map.setView([35.3, 134.2], 8);
+    setTimeout(() => map.invalidateSize(), 50);
+    return () => map.remove();
+  }, [sig, color]);
+  return <div ref={el} style={{ height: "60vh", minHeight: 320, borderRadius: 14, border: `2px solid ${METRO.line}`, overflow: "hidden", marginBottom: 8 }} />;
+};
 const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRoutes, delay, edit, organize, openKeyModal, showToast, runIntelAll, openRadar }) => {
   const [organizing, setOrganizing] = useState(false);
   const exitOrganizing = () => setOrganizing(false);
   const [insertOpen, setInsertOpen] = useState(false);
+  const [view, setView] = useState(() => hotLS("dayView", "list"));
+  useEffect(() => { hotSet("dayView", view); }, [view]);
   const pressTimer = useRef(null);
   const pressStart = () => { clearTimeout(pressTimer.current); pressTimer.current = setTimeout(() => { haptic(30); setOrganizing(true); }, 300); };
   const pressEnd = () => clearTimeout(pressTimer.current);
@@ -5354,6 +5394,25 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
         </div>
       )}
       <div style={{ padding: "14px 16px 0" }}>
+        {!organizing && (
+          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+            {[["list", "☰ 清單"], ["map", "🗺️ 地圖"]].map(([k, t]) => (
+              <button key={k} onClick={() => { haptic(); setView(k); }} aria-pressed={view === k}
+                style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${view === k ? color : METRO.line}`, background: view === k ? color : "#fff", color: view === k ? on : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 }}>{t}</button>
+            ))}
+          </div>
+        )}
+        {!organizing && view === "map" && (() => {
+          const prevDay = dayIdx > 0 ? tripData[dayIdx - 1].spots : null;
+          const start = prevDay && prevDay.length ? prevDay[prevDay.length - 1] : null;
+          return (
+            <>
+              <DayMap spots={spots} start={start} color={color} cur={cur} doneUpTo={isPastDay ? spots.length : isToday ? cur : 0}
+                onOpen={(i) => { haptic(); go({ level: "station", day: dayIdx, spot: i }); }} />
+              <div style={{ fontSize: 11, color: METRO.sub, marginBottom: 12 }}>號碼＝當天順序（對應下方時間軸）；虛線是直線連接，不是實際開車路線。點號碼可看站點或導航。{isToday ? "紅色是目前這站。" : ""}</div>
+            </>
+          );
+        })()}
         {prevHotel && !organizing && (
           <StopRow time="" lineTop={null} lineBottom={METRO.past} dot={<span style={capsule("#8C8578")} />}>
             <div style={{ fontSize: 14, color: "#6F695F" }}>{prevHotel.name}</div>

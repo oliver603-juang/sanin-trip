@@ -5267,6 +5267,9 @@ const OrganizeList = ({ day, dayIdx, spots, cur, isToday, isPastDay, organize, s
   );
 };
 
+const numBadge = (i, bg, fg) => (
+  <span aria-label={"第 " + (i + 1) + " 站"} style={{ minWidth: 22, height: 22, padding: "0 4px", boxSizing: "border-box", borderRadius: 11, background: bg, color: fg, fontFamily: MONO, fontSize: 12, fontWeight: 900, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{i + 1}</span>
+);
 const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen }) => {
   const el = useRef(null);
   const openRef = useRef(onOpen); openRef.current = onOpen;
@@ -5498,7 +5501,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
             <>
               <DayMap spots={spots} start={start} color={color} cur={cur} doneUpTo={isPastDay ? spots.length : isToday ? cur : 0}
                 onOpen={(i) => { haptic(); go({ level: "station", day: dayIdx, spot: i }); }} />
-              <div style={{ fontSize: 11, color: METRO.sub, marginBottom: 12 }}>號碼＝當天順序（對應下方時間軸）；虛線是直線連接，不是實際開車路線。點號碼可看站點或導航。{isToday ? "紅色是目前這站。" : ""}</div>
+              <div style={{ fontSize: 11, color: METRO.sub, marginBottom: 12 }}>號碼＝當天順序，和下方時間軸的號碼相同；虛線是直線連接，不是實際開車路線。點號碼可看站點或導航。{isToday ? "紅色是目前這站。" : ""}</div>
             </>
           );
         })()}
@@ -5532,6 +5535,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
               {here ? (
                 <div style={{ background: "#fff", border: `2px solid ${METRO.here}`, borderRadius: 16, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4, marginBottom: 8 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {numBadge(i, "#D93025", "#fff")}
                     <div style={{ fontSize: 15, fontWeight: 900, flex: 1 }}>{s.name}</div>
                     <span style={{ height: 22, padding: "0 8px", borderRadius: 11, background: METRO.here, color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center", flexShrink: 0 }}>
                       {st.source === "time" ? "推估" : "我在這"}
@@ -5551,6 +5555,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingTop: 2, paddingBottom: 8 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    {numBadge(i, done ? "#B8B2A7" : color, done ? "#fff" : on)}
                     <span style={{ fontSize: minor ? 13 : 14, fontWeight: isNext || hotel ? 900 : 400, color: done ? "#6F695F" : METRO.ink }}>{s.name}</span>
                     {isNext && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, border: `2px solid ${color}`, color: dayIdx === 3 ? "#8A5A00" : color, fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>下一站</span>}
                     {isDinner && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, background: "#7B52AE", color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>晚餐採買</span>}

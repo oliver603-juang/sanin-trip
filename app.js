@@ -4470,6 +4470,31 @@ const TREASURE = [
   { k: "vintage", icon: "👕", label: "古著", q: "古着屋" },
   { k: "reuse", icon: "♻️", label: "二手", q: "リサイクルショップ 中古" },
 ];
+const hotEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const HotMap = ({ spot, items, radius }) => {
+  const el = useRef(null);
+  useEffect(() => {
+    if (!el.current || typeof L === "undefined") return;
+    const map = L.map(el.current, { scrollWheelZoom: false });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    const c = L.circle([spot.lat, spot.lon], { radius: radius * 1000, color: METRO.ink, weight: 1, fillOpacity: 0.04 }).addTo(map);
+    L.marker([spot.lat, spot.lon], { icon: L.divIcon({ className: "", html: '<div style="font-size:26px;line-height:26px">📍</div>', iconSize: [26, 26], iconAnchor: [13, 24] }) })
+      .addTo(map).bindPopup("<b>" + hotEsc(spot.name) + "</b><br>（目前這站）");
+    const pts = [[spot.lat, spot.lon]];
+    items.forEach((x, i) => {
+      if (typeof x.lat !== "number") return;
+      pts.push([x.lat, x.lon]);
+      const html = '<div style="width:26px;height:26px;border-radius:13px;background:#E8710A;color:#fff;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);font:900 13px/22px sans-serif;text-align:center">' + (i + 1) + "</div>";
+      const url = x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name));
+      L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "", html, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map)
+        .bindPopup("<b>" + (i + 1) + ". " + hotEsc(x.name) + "</b><br>" + (x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + " 則）" : "尚無評分") + "・" + x.km.toFixed(1) + " km<br><a href=\"" + hotEsc(url) + "\" target=\"_blank\" rel=\"noreferrer\">用 Google 地圖打開 ↗</a>");
+    });
+    if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.15)); else map.fitBounds(c.getBounds());
+    setTimeout(() => map.invalidateSize(), 50);
+    return () => map.remove();
+  }, [spot.lat, spot.lon, radius, items.map((x) => x.id).join(",")]);
+  return <div ref={el} style={{ height: "55vh", minHeight: 300, borderRadius: 14, border: `2px solid ${METRO.line}`, overflow: "hidden" }} />;
+};
 const HotspotSheet = ({ spot, close }) => {
   const [key, setKey] = useState(() => hotLS("gPlacesKey", ""));
   const [draft, setDraft] = useState("");
@@ -4482,6 +4507,8 @@ const HotspotSheet = ({ spot, close }) => {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [used, setUsed] = useState(hotUsage());
+  const [view, setView] = useState(() => hotLS("hotView", "list"));
+  useEffect(() => { hotSet("hotView", view); }, [view]);
   const ck = mode + ":" + (mode === "sight" ? "" : cat) + ":" + spot.lat.toFixed(4) + "," + spot.lon.toFixed(4) + "," + radius;
   useEffect(() => { // 兩種模式各自記住門檻（挖寶店評論通常少很多）
     setMinR(+hotLS(mode === "sight" ? "hotMinR" : "hotMinR2", mode === "sight" ? "4" : "3.5"));
@@ -4519,6 +4546,7 @@ const HotspotSheet = ({ spot, close }) => {
         } else {
           const out = (j.places || []).map((pl) => ({ id: pl.id, name: (pl.displayName && pl.displayName.text) || "", rating: pl.rating || 0, n: pl.userRatingCount || 0,
             type: (pl.primaryTypeDisplayName && pl.primaryTypeDisplayName.text) || "", url: pl.googleMapsUri || "",
+            lat: pl.location.latitude, lon: pl.location.longitude,
             km: hotKm(spot.lat, spot.lon, pl.location.latitude, pl.location.longitude) })).filter((x) => x.km <= radius + 0.5);
           hotCache.set(ck, out); if (!dead) setList(out);
         }
@@ -4561,10 +4589,18 @@ const HotspotSheet = ({ spot, close }) => {
           {err && <div style={{ fontSize: 13, color: "#B3261E", fontWeight: 700 }}>⚠️ {err}</div>}
           {busy && <div style={{ fontSize: 14, color: METRO.sub }}>查詢中…</div>}
           {list && !busy && shown.length === 0 && <div style={{ fontSize: 14, color: METRO.sub }}>這個範圍內沒有符合門檻的地點，可以調低評分、評論數或放大範圍。</div>}
-          {shown.map((x) => (
+          {shown.length > 0 && (
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={() => { haptic(); setView("list"); }} style={chip(view === "list")} aria-pressed={view === "list"}>☰ 清單</button>
+              <button onClick={() => { haptic(); setView("map"); }} style={chip(view === "map")} aria-pressed={view === "map"}>🗺️ 地圖</button>
+            </div>
+          )}
+          {view === "map" && shown.length > 0 && <HotMap spot={spot} items={shown} radius={radius} />}
+          {view === "map" && shown.length > 0 && <div style={{ fontSize: 12, color: METRO.sub }}>點橘色號碼看店名，再點連結用 Google 地圖打開。號碼對應下方清單。</div>}
+          {shown.map((x, i) => (
             <a key={x.id} href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" onClick={() => haptic()}
               style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px", borderRadius: 14, border: `2px solid ${METRO.line}`, textDecoration: "none", color: METRO.ink }}>
-              <span style={{ fontSize: 16, fontWeight: 900 }}>{x.name}</span>
+              <span style={{ fontSize: 16, fontWeight: 900 }}>{i + 1}. {x.name}</span>
               <span style={{ fontSize: 13 }}>{x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + " 則評論）" : "尚無評分"}・{x.type || "店家"}・{x.km.toFixed(1)} km</span>
               <span style={{ fontSize: 12, color: METRO.sub }}>點一下用 Google 地圖打開 ↗</span>
             </a>

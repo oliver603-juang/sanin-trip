@@ -5512,6 +5512,46 @@ const OrganizeList = ({ day, dayIdx, spots, cur, isToday, isPastDay, organize, s
 const numBadge = (i, bg, fg) => (
   <span aria-label={"第 " + (i + 1) + " 站"} style={{ minWidth: 22, height: 22, padding: "0 4px", boxSizing: "border-box", borderRadius: 11, background: bg, color: fg, fontFamily: MONO, fontSize: 12, fontWeight: 900, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{i + 1}</span>
 );
+// 🔗 站名旁的 Google 連結：有 Places 金鑰時先查出 place ID（只存 ID，可長期保存），打開就是那個地點的資訊卡（含評分／評論數）
+const gPlaceMem = new Map(); // 本次開啟期間顯示的評分（不長期保存）
+const gCleanName = (n) => String(n).replace(/^(⭐\s*|步行到\s*|接泊到\s*)/, "").replace(/[（(][^）)]*[一-鿿][^）)]*[）)]/g, "").replace(/\s*[#＃].*$/, "").replace(/\s*\+.*$/, "").replace(/\s*[｜|].*$/, "").trim();
+const gIdsLoad = () => { try { return JSON.parse(hotLS("gPlaceIds", "{}")); } catch (e) { return {}; } };
+const gMapsUrl = (q, id) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) + (id ? "&query_place_id=" + id : "");
+const GLink = ({ s, done }) => {
+  const sid = s.sid || s.id;
+  const q = gCleanName(s.name);
+  const [info, setInfo] = useState(() => gPlaceMem.get(sid) || null);
+  const open = async (e) => {
+    e.stopPropagation(); e.preventDefault(); haptic();
+    const ids = gIdsLoad();
+    const key = hotLS("gPlacesKey", "");
+    if (ids[sid] || !key || typeof s.lat !== "number") { window.open(gMapsUrl(q, ids[sid]), "_blank", "noopener"); return; }
+    const w = window.open("about:blank", "_blank"); // 先開視窗，避免查完才開被擋
+    let url = gMapsUrl(q);
+    try {
+      if (hotUsage() < 1000 || window.confirm("本月 Google 查詢已超過免費額度，還要查嗎？")) {
+        const r = await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST",
+          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri" },
+          body: JSON.stringify({ textQuery: q, pageSize: 1, languageCode: "zh-TW", regionCode: "JP", locationBias: { circle: { center: { latitude: s.lat, longitude: s.lon }, radius: 1500 } } }) });
+        hotAddUsage();
+        const j = await r.json();
+        const pl = j.places && j.places[0];
+        if (pl) {
+          ids[sid] = pl.id; hotSet("gPlaceIds", JSON.stringify(ids));
+          url = pl.googleMapsUri || gMapsUrl(q, pl.id);
+          const inf = { r: pl.rating || 0, n: pl.userRatingCount || 0 }; gPlaceMem.set(sid, inf); setInfo(inf);
+        }
+      }
+    } catch (err) {}
+    if (w) w.location.href = url; else window.open(url, "_blank");
+  };
+  return (
+    <a href={gMapsUrl(q, gIdsLoad()[sid])} onClick={open} target="_blank" rel="noreferrer" title="用 Google 地圖查看評分與評論"
+      style={{ display: "inline-flex", alignItems: "center", gap: 3, height: 22, padding: "0 8px", borderRadius: 11, border: `1px solid ${METRO.line}`, background: "#fff", color: done ? "#8C8578" : "#1767B3", fontSize: 11, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>
+      {info && info.n ? "⭐ " + info.r.toFixed(1) + "（" + info.n.toLocaleString() + "）" : "Google"} ↗
+    </a>
+  );
+};
 const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onMarker }) => {
   const el = useRef(null);
   const openRef = useRef(onOpen); openRef.current = onOpen;
@@ -5805,7 +5845,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
                 <div style={{ background: "#fff", border: `2px solid ${METRO.here}`, borderRadius: 16, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4, marginBottom: 8 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     {numBadge(i, "#D93025", "#fff")}
-                    <div style={{ fontSize: 15, fontWeight: 900, flex: 1 }}>{s.name}</div>
+                    <div style={{ fontSize: 15, fontWeight: 900, flex: 1 }}>{s.name} {!s.noCoord && <GLink s={s} />}</div>
                     <span style={{ height: 22, padding: "0 8px", borderRadius: 11, background: METRO.here, color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center", flexShrink: 0 }}>
                       {st.source === "time" ? "推估" : "我在這"}
                     </span>
@@ -5826,6 +5866,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     {numBadge(i, done ? "#B8B2A7" : color, done ? "#fff" : on)}
                     <span style={{ fontSize: minor ? 13 : 14, fontWeight: isNext || hotel ? 900 : 400, color: done ? "#6F695F" : METRO.ink }}>{s.name}</span>
+                    {!s.noCoord && <GLink s={s} done={done} />}
                     {isNext && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, border: `2px solid ${color}`, color: dayIdx === 3 ? "#8A5A00" : color, fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>下一站</span>}
                     {isDinner && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, background: "#7B52AE", color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>晚餐採買</span>}
                     {done && <span style={{ fontSize: 11, color: "#6F695F" }}>✓</span>}

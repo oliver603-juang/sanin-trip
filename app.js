@@ -5512,9 +5512,12 @@ const OrganizeList = ({ day, dayIdx, spots, cur, isToday, isPastDay, organize, s
 const numBadge = (i, bg, fg) => (
   <span aria-label={"第 " + (i + 1) + " 站"} style={{ minWidth: 22, height: 22, padding: "0 4px", boxSizing: "border-box", borderRadius: 11, background: bg, color: fg, fontFamily: MONO, fontSize: 12, fontWeight: 900, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{i + 1}</span>
 );
-const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen }) => {
+const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onMarker }) => {
   const el = useRef(null);
   const openRef = useRef(onOpen); openRef.current = onOpen;
+  const markerCb = useRef(onMarker); markerCb.current = onMarker;
+  const mk = useRef({});
+  const mapR = useRef(null);
   const sig = spots.map((x) => x.id + (x.time || "")).join(",") + "|" + cur + "|" + doneUpTo;
   useEffect(() => {
     if (!el.current || typeof L === "undefined") return;
@@ -5534,8 +5537,11 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen }) => {
       const sz = here ? 30 : 26;
       const html = '<div style="width:' + sz + 'px;height:' + sz + 'px;border-radius:' + sz / 2 + 'px;background:' + bg + ';color:#fff;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);font:900 13px/' + (sz - 4) + 'px sans-serif;text-align:center">' + (i + 1) + "</div>";
       const nav = "https://www.google.com/maps/dir/?api=1&destination=" + x.lat + "," + x.lon;
-      L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "", html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] }), zIndexOffset: here ? 1000 : 0 }).addTo(map)
-        .bindPopup("<b>" + (i + 1) + ". " + hotEsc(x.name) + "</b><br>" + (x.time ? hotEsc(x.time) + " 抵達・" : "") + "停留 " + hotEsc(x.stay || "") +
+      const m = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "", html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] }), zIndexOffset: here ? 1000 : 0 }).addTo(map);
+      mk.current[i] = m;
+      m.bindTooltip((i + 1) + ". " + hotEsc(x.name), { direction: "top", offset: [0, -sz / 2] });
+      m.on("click", () => markerCb.current && markerCb.current(i));
+      m.bindPopup("<b>" + (i + 1) + ". " + hotEsc(x.name) + "</b><br>" + (x.time ? hotEsc(x.time) + " 抵達・" : "") + "停留 " + hotEsc(x.stay || "") +
           '<div style="display:flex;gap:6px;margin-top:6px"><button data-open="' + i + '" style="min-height:34px;padding:0 10px;border-radius:17px;border:0;background:' + color + ';color:#fff;font-weight:900;font-family:inherit">看站點 ›</button>' +
           '<a href="' + nav + '" target="_blank" rel="noreferrer" style="display:flex;align-items:center;min-height:34px;padding:0 10px;border-radius:17px;border:1px solid #ccc;text-decoration:none;color:#1767B3;font-weight:700">導航 ↗</a></div>');
     });
@@ -5544,11 +5550,22 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen }) => {
       const b = e.popup.getElement() && e.popup.getElement().querySelector("button[data-open]");
       if (b) b.onclick = () => openRef.current(+b.dataset.open);
     });
-    if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.1)); else if (pts.length) map.setView(pts[0], 13); else map.setView([35.3, 134.2], 8);
+    const fit = () => { if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.1)); else if (pts.length) map.setView(pts[0], 13); else map.setView([35.3, 134.2], 8); };
+    fit();
+    mapR.current = map;
     setTimeout(() => map.invalidateSize(), 50);
-    return () => map.remove();
+    let lastW = el.current.clientWidth, lastH = el.current.clientHeight;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { const w = el.current && el.current.clientWidth, h = el.current && el.current.clientHeight; if (!w || (w === lastW && h === lastH)) return; lastW = w; lastH = h; map.invalidateSize(); fit(); }) : null;
+    if (ro) ro.observe(el.current);
+    return () => { if (ro) ro.disconnect(); mk.current = {}; mapR.current = null; map.remove(); };
   }, [sig, color]);
-  return <div ref={el} style={{ height: "60vh", minHeight: 320, borderRadius: 14, border: `2px solid ${METRO.line}`, overflow: "hidden", marginBottom: 8 }} />;
+  // 清單滑過／點選某站 → 地圖上那一站顯示名稱
+  useEffect(() => {
+    Object.values(mk.current).forEach((m) => m.closeTooltip());
+    const m = focus != null && mk.current[focus];
+    if (m && mapR.current) { m.openTooltip(); if (!mapR.current.getBounds().contains(m.getLatLng())) mapR.current.panTo(m.getLatLng()); }
+  }, [focus, sig]);
+  return <div ref={el} style={{ height: height || "60vh", minHeight: 320, borderRadius: 14, border: `2px solid ${METRO.line}`, overflow: "hidden", marginBottom: 8 }} />;
 };
 // 🔀 最短順序：每天固定點（飯店／取還車／機場／滑雪場／溫泉／晚餐超市）之間的站，用 DP 找最短開車順序
 // 距離＝直線 ×1.3 估算；「步行到…」與停車場後的站綁在前一站一起移動
@@ -5627,6 +5644,23 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
   const [insertOpen, setInsertOpen] = useState(false);
   const [view, setView] = useState(() => hotLS("dayView", "list"));
   const [optOpen, setOptOpen] = useState(false);
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(min-width: 900px)").matches);
+  useEffect(() => { if (!window.matchMedia) return; const mq = window.matchMedia("(min-width: 900px)"); const f = () => setWide(mq.matches); f(); mq.addEventListener ? mq.addEventListener("change", f) : mq.addListener(f); return () => { mq.removeEventListener ? mq.removeEventListener("change", f) : mq.removeListener(f); }; }, []);
+  const [focus, setFocus] = useState(null);
+  const dayMapEl = (h) => {
+    const prevDay = dayIdx > 0 ? tripData[dayIdx - 1].spots : null;
+    const start = prevDay && prevDay.length ? prevDay[prevDay.length - 1] : null;
+    return (
+      <>
+        <DayMap spots={spots} start={start} color={color} cur={cur} doneUpTo={isPastDay ? spots.length : isToday ? cur : 0} height={h} focus={focus} onMarker={(i) => onMarkerRef.current(i)}
+          onOpen={(i) => { haptic(); go({ level: "station", day: dayIdx, spot: i }); }} />
+        <div style={{ fontSize: 11, color: METRO.sub, marginBottom: 12 }}>號碼＝當天順序，和{wide ? "左邊" : "下方"}清單的號碼相同；虛線是直線連接，不是實際開車路線。點號碼可看站點或導航{wide ? "，滑過清單會在地圖標出那一站" : ""}。{isToday ? "紅色是目前這站。" : ""}</div>
+      </>
+    );
+  };
+  const onMarkerRef = useRef(null);
+  const onMarker = (i) => { setFocus(i); const r = document.querySelector('[data-stop="' + i + '"]'); if (r) r.scrollIntoView({ block: "center", behavior: "smooth" }); };
+  onMarkerRef.current = onMarker;
   useEffect(() => { hotSet("dayView", view); }, [view]);
   const pressTimer = useRef(null);
   const pressStart = () => { clearTimeout(pressTimer.current); pressTimer.current = setTimeout(() => { haptic(30); setOrganizing(true); }, 300); };
@@ -5719,10 +5753,11 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
           <button onClick={() => { haptic(); setOrganizing(false); }} style={{ minHeight: 36, padding: "0 14px", borderRadius: 18, border: 0, background: "#5A4300", color: "#fff", fontFamily: "inherit", fontWeight: 900 }}>完成</button>
         </div>
       )}
-      <div style={{ padding: "14px 16px 0" }}>
+      <div style={wide ? { display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.15fr)", gap: 20, padding: "14px 16px 0", alignItems: "start" } : { padding: "14px 16px 0" }}>
+      <div style={{ minWidth: 0 }}>
         {!organizing && (
           <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-            {[["list", "☰ 清單"], ["map", "🗺️ 地圖"]].map(([k, t]) => (
+            {!wide && [["list", "☰ 清單"], ["map", "🗺️ 地圖"]].map(([k, t]) => (
               <button key={k} onClick={() => { haptic(); setView(k); }} aria-pressed={view === k}
                 style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${view === k ? color : METRO.line}`, background: view === k ? color : "#fff", color: view === k ? on : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 }}>{t}</button>
             ))}
@@ -5736,17 +5771,9 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
           </button>
         )}
         {optOpen && optRes && <OptimizeSheet day={day} dayIdx={dayIdx} spots={spots} res={optRes} color={color} organize={organize} close={() => setOptOpen(false)} showToast={showToast} />}
-        {!organizing && view === "map" && (() => {
-          const prevDay = dayIdx > 0 ? tripData[dayIdx - 1].spots : null;
-          const start = prevDay && prevDay.length ? prevDay[prevDay.length - 1] : null;
-          return (
-            <>
-              <DayMap spots={spots} start={start} color={color} cur={cur} doneUpTo={isPastDay ? spots.length : isToday ? cur : 0}
-                onOpen={(i) => { haptic(); go({ level: "station", day: dayIdx, spot: i }); }} />
-              <div style={{ fontSize: 11, color: METRO.sub, marginBottom: 12 }}>號碼＝當天順序，和下方時間軸的號碼相同；虛線是直線連接，不是實際開車路線。點號碼可看站點或導航。{isToday ? "紅色是目前這站。" : ""}</div>
-            </>
-          );
-        })()}
+        {!wide && !organizing && view === "map" && (
+          <div style={{ position: "sticky", top: 60, zIndex: 20, background: METRO.bg, paddingTop: 6, marginTop: -6 }}>{dayMapEl("40vh")}</div>
+        )}
         {prevHotel && !organizing && (
           <StopRow time="" lineTop={null} lineBottom={METRO.past} dot={<span style={capsule("#8C8578")} />}>
             <div style={{ fontSize: 14, color: "#6F695F" }}>{prevHotel.name}</div>
@@ -5765,7 +5792,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
           const isDinner = dinner.list.includes(i);
           const items = [];
           items.push(
-            <StopRow key={s.id} refEl={here ? curRef : null} time={s.time} timeColor={here ? METRO.here : s.shifted && delay > 0 ? "#C2410C" : isNext ? color : done ? "#6F695F" : "#3D3830"}
+            <StopRow key={s.id} data-stop={i} hl={focus === i} onMouseEnter={() => wide && setFocus(i)} refEl={here ? curRef : null} time={s.time} timeColor={here ? METRO.here : s.shifted && delay > 0 ? "#C2410C" : isNext ? color : done ? "#6F695F" : "#3D3830"}
               lineTop={i === 0 && !prevHotel ? null : lineC} lineBottom={lineAfter}
               dot={here ? <span style={{ width: 26, height: 26, boxSizing: "border-box", borderRadius: 13, background: "#fff", border: `7px solid ${METRO.here}` }} />
                 : hotel ? <span style={capsule(METRO.ink)} />
@@ -5860,6 +5887,8 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
           時間依「出發時間＋各站停留＋車程」推算；點標題的出發時間可改。按「出發往下一站」或 GPS 進入站點 300 m 內，我的位置就前進一站。各站停留、門票在站點頁可改。
         </div>
       </div>
+      {wide && <aside style={{ position: "sticky", top: 72, minWidth: 0 }}>{dayMapEl("calc(100dvh - 160px)")}</aside>}
+      </div>
       {organize && !(st.phase === "done" || (st.phase === "trip" && dayIdx < st.dayIdx)) && (
         <button aria-label="加一站" onClick={() => { haptic(); setInsertOpen(true); }}
           style={{ position: "fixed", right: 16, bottom: "calc(88px + env(safe-area-inset-bottom))", width: 56, height: 56, borderRadius: 28, border: 0, background: METRO.ink, color: "#fff", fontSize: 28, fontWeight: 700, boxShadow: "0 4px 12px rgba(0,0,0,.3)", zIndex: 44, display: "flex", alignItems: "center", justifyContent: "center" }}>＋</button>
@@ -5872,8 +5901,8 @@ const orgBtn = (dis) => ({ minHeight: 32, padding: "0 10px", borderRadius: 8, bo
 const hdrChip = (bg, fg) => ({ height: 28, padding: "0 10px", borderRadius: 14, background: bg, color: fg, fontSize: 12, fontWeight: 900, display: "flex", alignItems: "center" });
 const hdrNav = (on) => ({ minHeight: 40, padding: "0 12px", borderRadius: 20, border: 0, background: "rgba(255,255,255,.2)", color: on, fontFamily: "inherit", fontSize: 12, fontWeight: 900 });
 const capsule = (c) => ({ width: 26, height: 18, boxSizing: "border-box", borderRadius: 9, background: "#fff", border: `3px solid ${c}` });
-const StopRow = ({ time, timeColor, lineTop, lineBottom, dot, children, onClick, refEl, ...rest }) => (
-  <div ref={refEl} onClick={onClick} {...rest} style={{ display: "flex", gap: 10, minHeight: 52, cursor: onClick ? "pointer" : "default", WebkitTapHighlightColor: "transparent" }}>
+const StopRow = ({ time, timeColor, lineTop, lineBottom, dot, children, onClick, refEl, hl, ...rest }) => (
+  <div ref={refEl} onClick={onClick} {...rest} style={{ display: "flex", gap: 10, minHeight: 52, cursor: onClick ? "pointer" : "default", WebkitTapHighlightColor: "transparent", background: hl ? "rgba(255,194,77,.28)" : "transparent", borderRadius: 12, transition: "background .2s" }}>
     <div style={{ width: 44, paddingTop: 4, fontFamily: MONO, fontSize: 12, fontWeight: 700, color: timeColor || "#3D3830", textAlign: "right", flexShrink: 0 }}>{time}</div>
     <div style={{ width: 26, display: "flex", flexDirection: "column", alignItems: "center", flexShrink: 0 }}>
       <div style={{ width: 6, height: 6, background: lineTop || "transparent" }} />

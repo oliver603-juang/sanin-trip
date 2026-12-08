@@ -25,7 +25,7 @@ window.RAW_KML_DATA = [
     dayId: "day1", date: "1/25 (一)", title: "神戶港區", themeColor: "bg-[#A2C4C9]",
     spots: [
       { sid: "sp001", name: "神戶機場", lat: 34.6350979, lon: 135.2267037, desc: "[✈️ 去程航班] 2027年1月25日 (一) 長榮航空 BR 134 (機型：AIRBUS A321) 06:30 桃園國際機場 (TPE) 第二航廈 起飛 10:00 神戶機場 (UKB) 第二航廈 抵達 訂位代號： FDEK8N ｜ 🚗 入境後步行到【第1航廈 1F 入境出口左手邊】ORIX 租車櫃台報到（櫃台不常駐人員，若沒人打 078-261-0543）。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
-      { sid: "sp002", name: "ORIX租車 三宮駅前店（取車）", lat: 34.69318, lon: 135.19697, desc: "🚗 取車 11:00：BR134 在第2航廈抵達 → 步行到第1航廈 1F 入境出口左手邊 ORIX 櫃台報到 → 搭接駁車約 15 分到三宮駅前店（八幡通3-2-23 地下1樓）辦手續、驗車。預約號碼 W8291303｜WA(8) 禁煙 雪胎廂型車｜ETC 卡已加｜免責＋安心パック已加｜現場付款 ¥122,343｜取車時親眼確認四輪都是スタッドレス。電話 078-261-0543。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
+      { sid: "sp002", name: "ORIX租車 三宮駅前店（取車）", lat: 34.69318, lon: 135.19697, desc: "🚗 取車 11:00：BR134 在第2航廈抵達 → 步行到第1航廈 1F 入境出口左手邊 ORIX 櫃台報到 → 搭接駁車約 15 分到三宮駅前店（八幡通3-2-23 地下1樓）辦手續、驗車。預約號碼 W8291303｜WA(8) 禁煙 雪胎廂型車｜ETC 卡已加｜免責＋安心パック已加｜現場付款 ¥122,343｜取車時親眼確認四輪都是スタッドレス。電話 078-261-0543。", mapCode: "12 369 512*11", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp003", name: "科學館周圍停車場Port Island Minami Koen Parking Lot", lat: 34.6637936, lon: 135.2150542, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp004", name: "步行到 Bando Kobe Science Museum", lat: 34.6658629, lon: 135.218482, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp005", name: "BOOKOFF SUPER BAZAAR", lat: 34.6510902, lon: 135.1516484, desc: "要買滑雪盆和雪球夾。逛完往西開約 25 分到 Off House 神戶星陵台買雪衣。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
@@ -121,7 +121,7 @@ window.RAW_KML_DATA = [
       { sid: "sp067", defaultStay: "30 min", name: "HobbyOff Kobe-Seiryodai", lat: 34.647875, lon: 135.050033, desc: "🕘 14:20 - 15:00　Day1 已逛過同棟 Off House，時間不夠可跳過。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp068", defaultStay: "0 min", name: "神戶海洋博物館停車場", lat: 34.6813962, lon: 135.1877593, desc: "🕘 15:20 - 16:00　最晚 16:05 離開，先加油再還車", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp071", defaultStay: "30 min", name: "步行到 神戶海洋博物館・川崎世界", lat: 34.68291, lon: 135.1883, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
-      { sid: "sp069", defaultStay: "20 min", name: "ORIX租車 三宮駅前店（還車）", lat: 34.69318, lon: 135.19697, desc: "🚗 16:30 還車（八幡通3-2-23 地下1樓，營業到 20:00）。16:05 從海洋博物館出發，途中在三宮加滿油、留收據，約 16:25 到店。驗車後搭 ORIX 接駁車約 15 分到神戶機場第1航廈（約 16:50），再步行到第2航廈（長榮 BR175 19:00）。備案：三宮站搭 Port Liner 18 分到機場。電話 078-261-0543。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
+      { sid: "sp069", defaultStay: "20 min", name: "ORIX租車 三宮駅前店（還車）", lat: 34.69318, lon: 135.19697, desc: "🚗 16:30 還車（八幡通3-2-23 地下1樓，營業到 20:00）。16:05 從海洋博物館出發，途中在三宮加滿油、留收據，約 16:25 到店。驗車後搭 ORIX 接駁車約 15 分到神戶機場第1航廈（約 16:50），再步行到第2航廈（長榮 BR175 19:00）。備案：三宮站搭 Port Liner 18 分到機場。電話 078-261-0543。", mapCode: "12 369 512*11", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp070", defaultStay: "0 min", name: "接泊到 神戶機場（第2航廈）", lat: 34.6350979, lon: 135.2267037, desc: "[✈️ 回程航班] 2027年1月30日 (六) 長榮航空 BR 175 (機型：AIRBUS A321) 19:00 神戶機場 (UKB) 第二航廈 起飛 21:15 桃園國際機場 (TPE) 第二航廈 抵達 訂位代號： FDEK8N", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
     ],
   },
@@ -278,6 +278,20 @@ window.CHECKLIST = [
 ];
 
 // 7. 租車資訊
+// ⛽ 還車前加滿油（App 會自動在「還車」前插入加油這一步）
+window.REFUEL_INFO = {
+  name: "ENEOS Dr.Drive 三宮店",
+  jp: "ENEOS Dr.Drive三宮店 SS（西村）",
+  address: "神戸市中央区雲井通3丁目1-7",
+  lat: 34.695831, lon: 135.199631,
+  mapCode: "12 399 068*54",
+  hours: "24 小時",
+  tel: "078-251-8833",
+  minutes: 8,
+  tip: "跟店員說「レギュラー満タン、現金（またはカード）で」，收據一定要留著給 ORIX 看。",
+  alt: { name: "apollostation セルフ三宮SS（自助）", address: "神戸市中央区小野柄通3丁目2-15", mapCode: "12 399 008*72", hours: "07:00–23:00" },
+};
+
 window.CAR_RENTAL_INFO = {
   company: "ORIX 租車（オリックスレンタカー）",
   reservation: "W8291303",

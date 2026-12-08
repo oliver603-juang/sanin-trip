@@ -5761,6 +5761,26 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
           {runIntelAll && !isPastDay && <button onClick={() => { haptic(); runIntelAll(dayIdx); }} style={{ ...hdrChip("rgba(255,255,255,.92)", "#1767B3"), border: 0, fontFamily: "inherit", cursor: "pointer" }}>✨ 查核今天 {spots.length} 站</button>}
           {isToday && delay !== 0 && <span style={hdrChip(delay > 0 ? "#FFD2CC" : "#CDEBD8", delay > 0 ? "#8A1C12" : "#0B5E36")}>{delay > 0 ? `進度晚 ${delay} 分・後面已順延` : `進度早 ${-delay} 分`}</span>}
         </div>
+        {!isToday && !isPastDay && (() => {
+          const ret = spots.findIndex((x) => /還車/.test(x.name));
+          if (ret < 0) return null;
+          const tl = metroTimeline(spots);
+          const eta = tl[ret].a;
+          const deadline = timeToMinutes((window.CAR_RENTAL_INFO && window.CAR_RENTAL_INFO.returnTime) || "16:30");
+          const fl = window.FLIGHT_INFO && window.FLIGHT_INFO.inbound;
+          const ap = spots.findIndex((x, k) => k > ret && /機場/.test(x.name));
+          const apEta = ap >= 0 ? tl[ap].a : null;
+          const flMin = fl ? timeToMinutes(fl.dep) : null;
+          const fuel = ret > 0 && spots[ret - 1].nextStop && spots[ret - 1].nextStop.refuel;
+          const ok = eta <= deadline && (apEta == null || flMin == null || flMin - apEta >= 90);
+          return (
+            <div style={{ background: ok ? "#CDEBD8" : "#FFD2CC", color: ok ? "#0B5E36" : "#8A1C12", borderRadius: 12, padding: "8px 10px", fontSize: 12, fontWeight: 900, lineHeight: "18px" }}>
+              {ok ? "✅ " : "⚠️ "}{fuel ? `${fuel.at} 加油 → ` : ""}{minutesToTimeStr(eta)} 到還車點（期限 {minutesToTimeStr(deadline)}{eta <= deadline ? `，還有 ${deadline - eta} 分` : `，超過 ${eta - deadline} 分`}）
+              {apEta != null && flMin != null ? `・${minutesToTimeStr(apEta)} 到機場，${fl.flight} ${fl.dep} 起飛前 ${Math.floor((flMin - apEta) / 60)} 小時 ${(flMin - apEta) % 60} 分` : ""}
+              {!ok && <span style={{ fontWeight: 700 }}><br />請縮短前面幾站的停留或略過一站。</span>}
+            </div>
+          );
+        })()}
         {isToday && (() => {
           const ret = spots.findIndex((x) => /還車/.test(x.name));
           if (ret >= 0 && ret > cur) {
@@ -5872,7 +5892,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
                     {isDinner && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, background: "#7B52AE", color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>晚餐採買</span>}
                     {done && <span style={{ fontSize: 11, color: "#6F695F" }}>✓</span>}
                   </div>
-                  {s.nextStop && !hotel && <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・{s.nextStop.backToCar ? `走回停車場 ${s.nextStop.backToCar.walkMin} 分` : s.nextStop.mode === "walk" ? `步行往下站 ${s.nextStop.travelMin} 分` : `往下站 ${s.nextStop.driveTime.replace("m", " 分")}`}</div>}
+                  {s.nextStop && !hotel && <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・{s.nextStop.refuel ? `往加油站 ${s.nextStop.refuel.toGas} 分` : s.nextStop.backToCar ? `走回停車場 ${s.nextStop.backToCar.walkMin} 分` : s.nextStop.mode === "walk" ? `步行往下站 ${s.nextStop.travelMin} 分` : `往下站 ${s.nextStop.driveTime.replace("m", " 分")}`}</div>}
                   {hotel && dayIdx < tripData.length - 1 && (
                     <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
                       <span style={{ fontSize: 11, color: "#3D3830" }}>明天轉乘</span>
@@ -5885,6 +5905,23 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
               )}
             </StopRow>
           );
+          if (s.nextStop && s.nextStop.refuel) {
+            const rf = s.nextStop.refuel; const RF = window.REFUEL_INFO || {};
+            items.push(
+              <StopRow key={s.id + "-fuel"} time={rf.at} timeColor={done ? "#6F695F" : "#B3261E"} lineTop={lineAfter} lineBottom={lineAfter}
+                dot={<span style={{ width: 22, height: 22, borderRadius: 6, background: done ? "#B8B2A7" : "#B3261E", color: "#fff", fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center" }}>⛽</span>}>
+                <div style={{ background: done ? "#F7F4EE" : "#FDECEA", border: `2px dashed ${done ? METRO.past : "#B3261E"}`, borderRadius: 14, padding: "8px 12px", marginBottom: 8, display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div style={{ fontSize: 13, fontWeight: 900, color: done ? "#6F695F" : "#8A1C12" }}>⛽ 還車前加滿油：{rf.name}（{RF.hours || ""}）</div>
+                  <div style={{ fontSize: 12, color: done ? "#6F695F" : "#8A1C12" }}>加油約 {rf.min} 分・再開 {rf.toRet} 分到還車點・{RF.tip || "收據留著"}</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => { haptic(); try { navigator.clipboard.writeText(rf.mapCode.replace(/\s/g, "")); showToast && showToast("加油站 MapCode " + rf.mapCode + " 已複製"); } catch (e) {} }} style={{ minHeight: 32, padding: "0 10px", borderRadius: 16, border: "1px solid #B3261E", background: "#fff", color: "#8A1C12", fontFamily: "inherit", fontSize: 12, fontWeight: 700 }}>MapCode {rf.mapCode} ⧉</button>
+                    <a href={`https://www.google.com/maps/dir/?api=1&destination=${rf.lat},${rf.lon}&travelmode=driving&dir_action=navigate`} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", minHeight: 32, padding: "0 10px", borderRadius: 16, border: "1px solid #B3261E", background: "#fff", color: "#8A1C12", fontSize: 12, fontWeight: 700, textDecoration: "none" }}>導航到加油站 ↗</a>
+                  </div>
+                  {RF.alt && <div style={{ fontSize: 11, color: METRO.sub }}>備案：{RF.alt.name}（{RF.alt.hours}）MapCode {RF.alt.mapCode}</div>}
+                </div>
+              </StopRow>
+            );
+          }
           if (s.nextStop && s.nextStop.backToCar) {
             const bc = s.nextStop.backToCar;
             items.push(
@@ -6873,7 +6910,23 @@ function App() {
             for (let k = idx - 1; k >= 0; k--) { if (!walkIn(k)) { anchorIdx = k; break; } }
             if (anchorIdx >= 0 && isHotel(day.spots[anchorIdx].name)) anchorIdx = -1;
           }
-          if (anchorIdx >= 0) {
+          const RF = window.REFUEL_INFO;
+          if (anchorIdx < 0 && RF && mode === "car" && /還車/.test(nextSpot.name) && typeof spot.lat === "number") {
+            // ⛽ 還車前加滿油：開到加油站 → 加油 → 開到還車點
+            const d1 = parseFloat(getDistanceFromLatLonInKm(spot.lat, spot.lon, RF.lat, RF.lon));
+            const d2 = parseFloat(getDistanceFromLatLonInKm(RF.lat, RF.lon, nextSpot.lat, nextSpot.lon));
+            const toGas = Math.max(3, Math.round(d1 < 2 ? (d1 / 20) * 60 + 3 : (d1 / 40) * 60 + 5));
+            const toRet = Math.max(3, Math.round((d2 / 20) * 60 + 5));
+            const gasAt = departureMinutes + toGas;
+            currentMinutes = gasAt + (RF.minutes || 8) + toRet;
+            nextArrivalTimeStr = minutesToTimeStr(currentMinutes);
+            nextStopInfo = {
+              name: nextSpot.name, lat: nextSpot.lat, lon: nextSpot.lon, distance: `${(d1 + d2).toFixed(1)} km`, isRealDrive: false,
+              driveTime: (toGas + (RF.minutes || 8) + toRet) + "m", walkTime: "", mode: "car", travelMin: toGas + (RF.minutes || 8) + toRet,
+              refuel: { at: minutesToTimeStr(gasAt), toGas, toRet, min: RF.minutes || 8, name: RF.name, lat: RF.lat, lon: RF.lon, mapCode: RF.mapCode },
+              navLink: `https://www.google.com/maps/dir/?api=1&destination=${RF.lat},${RF.lon}&travelmode=driving&dir_action=navigate`,
+            };
+          } else if (anchorIdx >= 0) {
             const park = day.spots[anchorIdx];
             const walkKm = parseFloat(getDistanceFromLatLonInKm(spot.lat, spot.lon, park.lat, park.lon));
             const walkMin = Math.max(3, Math.round((walkKm * 1.3 / 4) * 60));

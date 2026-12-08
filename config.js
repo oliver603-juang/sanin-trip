@@ -78,7 +78,7 @@ window.RAW_KML_DATA = [
       { sid: "sp034", name: "HARD OFF 倉敷中庄店", lat: 34.6279596, lon: 133.8075583, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp035", name: "#C-pla＋ アリオ倉敷店", lat: 34.6032966, lon: 133.7645676, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp036", name: "倉敷市営中央駐車場", lat: 34.5951115, lon: 133.7690773, desc: "步行去桃太郎", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
-      { sid: "sp037", name: "桃太郎機關博物館", lat: 34.5948386, lon: 133.7722494, desc: "不容錯過的亮點：這是一間利用「視覺錯覺」設計的互動博物館。館內充滿各種立體錯覺機關、可以拍出許多搞笑的錯位照片，甚至還有一個以鬼島洞窟為主題的微型鬼屋。館長與工作人員的互動非常熱情搞笑，是極度適合小學生挑戰腦力和膽量的歡樂景點。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
+      { sid: "sp037", name: "步行到 桃太郎機關博物館", lat: 34.5948386, lon: 133.7722494, desc: "不容錯過的亮點：這是一間利用「視覺錯覺」設計的互動博物館。館內充滿各種立體錯覺機關、可以拍出許多搞笑的錯位照片，甚至還有一個以鬼島洞窟為主題的微型鬼屋。館長與工作人員的互動非常熱情搞笑，是極度適合小學生挑戰腦力和膽量的歡樂景點。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp038", name: "倉敷帆布 (Kurashiki Hanpu)", lat: 34.5964363, lon: 133.7737232, desc: "倉敷生產了日本全國約 70% 的帆布。這裡的帆布包採用傳統「梭織機」製作，極度扎實耐用。從托特包、側背包到生活小收納袋都有，比起國際精品，頂級的國產倉敷帆布包價格親民許多（幾千元台幣就能買到非常棒的款式），且越用越有個人風格，CP 值極高。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp039", name: "倉敷意匠 (Kurashiki Classiky)", lat: 34.5974129, lon: 133.7704948, desc: "如果您喜歡日系生活用品，一定要去美觀地區的直營店「アチブランチ (Atiburanti)」。這裡集結了各式職人製作的木製器皿、陶瓷餐具、文具以及細緻的生活皮件，設計感十足且充滿手作溫度。 倉敷丹寧 (兒島牛仔)： 美觀地區內有「倉敷丹寧街」，可以買到高品質的日本製牛仔褲、丹寧布包包與各種單寧生活小物。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp040", name: "BOOKOFF 倉敷笹沖店", lat: 34.5720646, lon: 133.7684236, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },

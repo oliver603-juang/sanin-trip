@@ -5572,6 +5572,7 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onM
     spots.forEach((x, i) => {
       if (typeof x.lat !== "number") return;
       pts.push([x.lat, x.lon]);
+      if (x.nextStop && x.nextStop.backToCar && typeof x.nextStop.backToCar.lat === "number") pts.push([x.nextStop.backToCar.lat, x.nextStop.backToCar.lon]); // 走回停車場
       const done = i < doneUpTo, here = i === cur;
       const bg = here ? "#D93025" : done ? "#B8B2A7" : color;
       const sz = here ? 30 : 26;
@@ -5616,7 +5617,7 @@ const optPathKm = (start, list) => { let d = 0, p = start; list.forEach((x) => {
 const optimizeDay = (spots, start, keepUpTo = -1) => {
   const blocks = [];
   spots.forEach((x, i) => {
-    const walk = i > 0 && (/^步行到|^接泊到/.test(x.name) || /停車場|駐車場|[Pp]arking/.test(spots[i - 1].name));
+    const walk = i > 0 && (/^步行到|^接泊到/.test(x.name) || /停車場|駐車場|[Pp]arking/.test(spots[i - 1].name) || (spots[i - 1].nextStop && spots[i - 1].nextStop.mode === "walk"));
     if (walk && blocks.length) { const b = blocks[blocks.length - 1]; b.items.push(x); if (i <= keepUpTo) b.fixed = true; }
     else blocks.push({ items: [x], fixed: i <= keepUpTo || OPT_FIXED(x) || typeof x.lat !== "number" });
   });
@@ -5871,7 +5872,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
                     {isDinner && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, background: "#7B52AE", color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>晚餐採買</span>}
                     {done && <span style={{ fontSize: 11, color: "#6F695F" }}>✓</span>}
                   </div>
-                  {s.nextStop && !hotel && <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・往下站 {s.nextStop.driveTime.replace("m", " 分")}</div>}
+                  {s.nextStop && !hotel && <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・{s.nextStop.backToCar ? `走回停車場 ${s.nextStop.backToCar.walkMin} 分` : s.nextStop.mode === "walk" ? `步行往下站 ${s.nextStop.travelMin} 分` : `往下站 ${s.nextStop.driveTime.replace("m", " 分")}`}</div>}
                   {hotel && dayIdx < tripData.length - 1 && (
                     <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
                       <span style={{ fontSize: 11, color: "#3D3830" }}>明天轉乘</span>
@@ -5884,6 +5885,19 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
               )}
             </StopRow>
           );
+          if (s.nextStop && s.nextStop.backToCar) {
+            const bc = s.nextStop.backToCar;
+            items.push(
+              <StopRow key={s.id + "-car"} time={bc.at} timeColor={done ? "#6F695F" : "#1767B3"} lineTop={lineAfter} lineBottom={lineAfter}
+                dot={<span style={{ width: 22, height: 22, borderRadius: 6, background: done ? "#B8B2A7" : "#1767B3", color: "#fff", fontSize: 13, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>P</span>}
+                onClick={() => { haptic(); go({ level: "station", day: dayIdx, spot: bc.idx }); }}>
+                <div style={{ background: done ? "#F7F4EE" : "#EAF2FB", border: `2px dashed ${done ? METRO.past : "#1767B3"}`, borderRadius: 14, padding: "8px 12px", marginBottom: 8 }}>
+                  <div style={{ fontSize: 13, fontWeight: 900, color: done ? "#6F695F" : "#0B3D73", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>🚶 走回 {numBadge(bc.idx, done ? "#B8B2A7" : color, done ? "#fff" : on)} {metroShort(bc.name)} 取車</div>
+                  <div style={{ fontSize: 12, color: done ? "#6F695F" : "#0B3D73" }}>步行約 {bc.walkMin} 分・{bc.at} 開車出發，往下站約 {bc.driveMin} 分</div>
+                </div>
+              </StopRow>
+            );
+          }
           if (i === lunchLeg) {
             items.push(
               <StopRow key={s.id + "-lunch"} time="午餐" timeColor="#8A5A00" lineTop={lineAfter} lineBottom={lineAfter} dot={null}
@@ -6059,7 +6073,7 @@ const StationPage = ({
               </div>
               {next && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <div style={{ fontSize: 12, color: METRO.sub, flex: 1 }}>往下一站的方式</div>
+                  <div style={{ fontSize: 12, color: METRO.sub, flex: 1 }}>往下一站的方式<br /><span style={{ fontSize: 11 }}>停好車後走路逛的站設成 🚶，走完會自動排「走回停車場取車」</span></div>
                   <button onClick={() => { haptic(); edit.handleTransportToggle(s.id); }}
                     style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${METRO.ink}`, background: mode === "car" ? METRO.ink : "#fff", color: mode === "car" ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 }}>
                     {mode === "car" ? "🚗 開車" : "🚶 步行"}・點擊切換
@@ -6681,7 +6695,7 @@ function App() {
   const [planStatus, setPlanStatus] = useState(() => ({ state: hotLS("planCode", "") ? "idle" : "off", text: hotLS("planLast", "") ? "上次同步 " + hotLS("planLast", "") : "" }));
   const planTs = useRef((() => { try { return JSON.parse(hotLS("planTs", "{}")); } catch (e) { return {}; } })());
   const planUnits = () => {
-    const u = { skip: skipMap, stays, start: dayStartTimes };
+    const u = { skip: skipMap, stays, start: dayStartTimes, modes: transportModes };
     window.RAW_KML_DATA.forEach((d) => { u["order:" + d.dayId] = orderMap[d.dayId] || null; u["custom:" + d.dayId] = customSpots[d.dayId] || null; });
     return u;
   };
@@ -6723,6 +6737,7 @@ function App() {
         if ("skip" in apply) setSkipMap(apply.skip || {});
         if ("stays" in apply) setStays(apply.stays || {});
         if ("start" in apply) setDayStartTimes(apply.start || {});
+        if ("modes" in apply) setTransportModes(apply.modes || {});
       }
       if (Object.keys(push).length) {
         const w = await fetch("/api/plan", { method: "PUT", headers: hdr, body: JSON.stringify({ units: push }) });
@@ -6748,7 +6763,7 @@ function App() {
       if (planLastSer.current[k] !== v) { planLastSer.current[k] = v; planTs.current[k] = Date.now(); dirty = true; }
     });
     if (dirty) { planSaveTs(); clearTimeout(planPushTimer.current); planPushTimer.current = setTimeout(() => planSync(true), 1500); }
-  }, [orderMap, customSpots, skipMap, stays, dayStartTimes]);
+  }, [orderMap, customSpots, skipMap, stays, dayStartTimes, transportModes]);
   // 開 App、切回前景、連上網路、每 45 秒（前景時）自動同步
   useEffect(() => {
     if (!planCode) return;
@@ -6849,6 +6864,34 @@ function App() {
           );
           // 「步行到 …」的站預設用步行（不加停車緩衝）
           const mode = transportModes[spotId] || (/^步行到/.test(nextSpot.name) ? "walk" : "car");
+          // 🅿️ 步行行程走完、下一站要開車：先走回停車的那一站取車，再開車
+          // 「走路抵達」＝名稱開頭是「步行到」，或上一站在「本站設定」把往下一站改成 🚶 步行
+          const sidAt = (k) => day.spots[k].sid || `${day.dayId}-s${k}`;
+          const walkIn = (k) => /^步行到/.test(day.spots[k].name) || (k > 0 && transportModes[sidAt(k - 1)] === "walk");
+          let anchorIdx = -1;
+          if (mode === "car" && walkIn(idx) && !/^步行到|^接泊到/.test(nextSpot.name)) {
+            for (let k = idx - 1; k >= 0; k--) { if (!walkIn(k)) { anchorIdx = k; break; } }
+            if (anchorIdx >= 0 && isHotel(day.spots[anchorIdx].name)) anchorIdx = -1;
+          }
+          if (anchorIdx >= 0) {
+            const park = day.spots[anchorIdx];
+            const walkKm = parseFloat(getDistanceFromLatLonInKm(spot.lat, spot.lon, park.lat, park.lon));
+            const walkMin = Math.max(3, Math.round((walkKm * 1.3 / 4) * 60));
+            const dt2 = window.DRIVE_TIMES ? window.DRIVE_TIMES[`${park.name}→${nextSpot.name}`] : null;
+            const buf = window.DRIVE_BUFFER_MIN != null ? window.DRIVE_BUFFER_MIN : 5;
+            const d2 = getDistanceFromLatLonInKm(park.lat, park.lon, nextSpot.lat, nextSpot.lon);
+            const driveMin = dt2 && dt2.min != null ? dt2.min + buf : Math.round((d2 / 40) * 60 + 10);
+            const backAt = departureMinutes + walkMin;
+            currentMinutes = backAt + driveMin;
+            nextArrivalTimeStr = minutesToTimeStr(currentMinutes);
+            nextStopInfo = {
+              name: nextSpot.name, lat: nextSpot.lat, lon: nextSpot.lon,
+              distance: `${d2} km`, isRealDrive: !!(dt2 && dt2.min != null),
+              driveTime: driveMin + "m", walkTime: walkMin + "m", mode: "car", travelMin: walkMin + driveMin,
+              backToCar: { idx: anchorIdx, name: park.name, lat: park.lat, lon: park.lon, walkMin, at: minutesToTimeStr(backAt), driveMin },
+              navLink: `https://www.google.com/maps/dir/?api=1&destination=${park.lat},${park.lon}&travelmode=walking`,
+            };
+          } else {
           // v5：優先用預計算真實車程（calculator v5 / Routes API 交通感知），無資料才退回直線估算
           const dtKey = `${spot.name}→${nextSpot.name}`;
           const dt = window.DRIVE_TIMES ? window.DRIVE_TIMES[dtKey] : null;
@@ -6874,7 +6917,9 @@ function App() {
               (hasRealDrive ? dt.min + driveBuffer : Math.round((dist / 40) * 60 + 10)) + "m",
             walkTime: Math.round((dist / 4) * 60) + "m",
             navLink: `https://www.google.com/maps/dir/?api=1&destination=${nextSpot.lat},${nextSpot.lon}&travelmode=${mode === "car" ? "driving" : "walking"}&dir_action=navigate`,
+            mode, travelMin: travelMinutes,
           };
+          }
         }
         return {
           ...spot,

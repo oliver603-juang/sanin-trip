@@ -4905,7 +4905,7 @@ const PlanSyncChip = ({ ps, showToast }) => {
       {open && (
         <Sheet title="☁️ 行程同步" close={() => setOpen(false)}>
           <div style={{ fontSize: 13, color: METRO.ink, lineHeight: "20px" }}>同步的內容：站點順序、加的站、略過、停留時間、每天出發時間。每台裝置輸入<b>同一組家庭密碼</b>就會自動互通（開 App、切回來、改行程後都會同步）。</div>
-          <div style={{ fontSize: 12, color: "#8A5A00", background: "#FFF6E3", borderRadius: 10, padding: "8px 10px", lineHeight: "18px" }}>⚠️ 第一次設定請先在「行程是對的那台」開啟，它的修改會成為雲端版本；之後其他裝置加入時會被雲端版本取代。<br />密碼至少 6 個字，第一次用的密碼會被記住，之後只接受同一組。</div>
+          <div style={{ fontSize: 12, color: "#8A5A00", background: "#FFF6E3", borderRadius: 10, padding: "8px 10px", lineHeight: "18px" }}>⚠️ 請先在「行程是對的那台」開啟（雲端還沒有資料時，這台的行程會成為雲端版本）；之後加入的裝置會整份改成雲端版本，原本在那台的修改不會上傳。<br />密碼至少 6 個字，第一次用的密碼會被記住，之後只接受同一組。</div>
           {!ps.code ? (
             <>
               <input type="password" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="家庭密碼（至少 6 個字）" aria-label="家庭密碼" style={{ minHeight: 44, borderRadius: 12, border: `2px solid ${METRO.ink}`, padding: "0 12px", fontSize: 15, fontFamily: "inherit" }} />
@@ -6739,6 +6739,7 @@ function App() {
   const planSer = (v) => JSON.stringify(v === undefined ? null : v);
   const planLastSer = useRef(null);
   const planBusy = useRef(false);
+  const planJoin = useRef(hotLS("planJoin", "") === "1");
   const planPushTimer = useRef(null);
   const planUnitsRef = useRef(planUnits); planUnitsRef.current = planUnits;
   const planCodeRef = useRef(planCode); planCodeRef.current = planCode;
@@ -6757,6 +6758,11 @@ function App() {
       const local = planUnitsRef.current();
       const ts = planTs.current;
       const push = {}; const apply = {};
+      if (planJoin.current && Object.keys(remote).length) {
+        // 這台是後加入的裝置：整份行程改成雲端版本（這台原本的修改不上傳）
+        Object.keys(local).forEach((k) => { if (!remote[k]) { const empty = /^(order|custom):/.test(k) ? null : {}; if (planSer(local[k]) !== planSer(empty) && !(local[k] && planSer(local[k]) === "{}")) apply[k] = empty; ts[k] = 0; } });
+        Object.keys(remote).forEach((k) => { apply[k] = remote[k].v; ts[k] = remote[k].t; });
+      } else
       new Set([...Object.keys(local), ...Object.keys(remote)]).forEach((k) => {
         const lt = ts[k] || 0, rt = (remote[k] && remote[k].t) || 0;
         if (rt > lt) { apply[k] = remote[k].v; ts[k] = rt; }
@@ -6781,6 +6787,7 @@ function App() {
         if (w.status === 401) { setPlanStatus({ state: "err", text: "家庭密碼不對，請重新輸入" }); planBusy.current = false; return; }
         if (!w.ok) throw new Error("HTTP " + w.status);
       }
+      planJoin.current = false; hotSet("planJoin", null);
       planSaveTs();
       const now = new Date(); const t = (now.getMonth() + 1) + "/" + now.getDate() + " " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
       hotSet("planLast", t);
@@ -6812,7 +6819,7 @@ function App() {
     const iv = setInterval(() => { if (document.visibilityState === "visible") planSync(true); }, 45000);
     return () => { document.removeEventListener("visibilitychange", vis); window.removeEventListener("online", on); clearInterval(iv); };
   }, [planCode]);
-  const setPlanCode = (c) => { hotSet("planCode", c || null); setPlanCodeState(c || ""); if (!c) setPlanStatus({ state: "off", text: "" }); };
+  const setPlanCode = (c) => { if (c) { planJoin.current = true; hotSet("planJoin", "1"); } hotSet("planCode", c || null); setPlanCodeState(c || ""); if (!c) setPlanStatus({ state: "off", text: "" }); };
   const planSyncApi = { code: planCode, status: planStatus, setCode: setPlanCode, syncNow: () => planSync() };
   // 這一天「全部站」（原始＋自訂，含略過），照便利貼排序
   const composeDay = (day) => {

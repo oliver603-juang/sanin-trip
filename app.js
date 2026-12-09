@@ -5552,6 +5552,19 @@ const GLink = ({ s, done }) => {
     </a>
   );
 };
+// 🧾 免稅標記
+const taxOf = (x) => {
+  const L = window.TAX_FREE || []; const sid = x.sid || x.id;
+  for (const r of L) { if ((r.sid && r.sid === sid) || (r.re && new RegExp(r.re, "i").test(x.name))) return r; }
+  return null;
+};
+const TaxBadge = ({ s, showToast }) => {
+  const t = taxOf(s); if (!t) return null;
+  const st = { yes: ["免稅 ✓", "#0B5E36", "#CDEBD8"], no: ["不免稅", "#6F695F", "#EEEAE3"], ask: ["免稅？", "#8A5A00", "#FFF0CC"] }[t.s] || null;
+  if (!st) return null;
+  return <span role="button" title={t.note} onClick={(e) => { e.stopPropagation(); haptic(); showToast && showToast("🧾 " + t.note + "。退稅制：店內先付含稅價，出境當天在神戶機場海關確認後退稅，商品要帶在身上（不能託運）。"); }}
+    style={{ height: 20, padding: "0 7px", borderRadius: 10, background: st[2], color: st[1], fontSize: 11, fontWeight: 900, display: "inline-flex", alignItems: "center", cursor: "pointer", whiteSpace: "nowrap" }}>{st[0]}</span>;
+};
 const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onMarker }) => {
   const el = useRef(null);
   const openRef = useRef(onOpen); openRef.current = onOpen;
@@ -5888,6 +5901,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
                     {numBadge(i, done ? "#B8B2A7" : color, done ? "#fff" : on)}
                     <span style={{ fontSize: minor ? 13 : 14, fontWeight: isNext || hotel ? 900 : 400, color: done ? "#6F695F" : METRO.ink }}>{s.name}</span>
                     {!s.noCoord && <GLink s={s} done={done} />}
+                    <TaxBadge s={s} showToast={showToast} />
                     {isNext && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, border: `2px solid ${color}`, color: dayIdx === 3 ? "#8A5A00" : color, fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>下一站</span>}
                     {isDinner && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, background: "#7B52AE", color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>晚餐採買</span>}
                     {done && <span style={{ fontSize: 11, color: "#6F695F" }}>✓</span>}

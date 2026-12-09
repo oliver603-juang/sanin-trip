@@ -85,7 +85,7 @@ window.RAW_KML_DATA = [
       { sid: "sp041", name: "Usagiya Kurashiki", lat: 34.5728449, lon: 133.7709801, desc: "當地最大的文具連鎖店", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp042", name: "The Big Kurashiki", lat: 34.580701, lon: 133.768029, desc: "完美地利： 距離您進飯店前的最後一站 BOOKOFF 直線距離僅約 100 多公尺！您可以把車停在該商業區，大人帶小孩逛二手物，另一位直接走過去超市買晚餐。 打折與價格優勢： 「The Big」是 AEON 集團旗下的極致折扣量販店，定價本身就比一般超市低廉許多。傍晚去熟食區（惣菜區）拿打折便當、炸物，以及隔天早上的三角飯糰，份量大又極度省錢。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp043", name: "youme Town Kurashiki", lat: 34.5789251, lon: 133.7701151, desc: "完美地利： 同樣位在 BOOKOFF 所在的笹沖商圈內，距離不到 400 公尺。 餐飲多樣性： 這是西日本知名的大型購物中心，一樓擁有非常廣闊的生鮮超市與熟食區。這裡的便當與壽司精緻度會比 The Big 高一點，通常在晚上 18:30 到 19:30 之間會開始貼上「20%引」到「半額」的黃色貼紙。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
-      { sid: "sp044", name: "Kurashiki Royal Art Hotel", lat: 34.596761, lon: 133.7680556, desc: "🅿️ 飯店停車場 1 泊 ¥1,500，30 台。⚠️ 飯店 12/29 起改名「アートホテル倉敷」，招牌可能已換。 預算表現：四人入住含早餐的方案非常划算，通常落在 4,000 - 5,000 台幣之間，遠低於你的預算上限！ 亮點：這是一間就在「倉敷美觀地區」旁邊的四星級飯店。它最大的特色是客房空間在日本市區中非常寬敞（每間房都在 40 平方公尺以上）。對於自駕遊、剛在二手店大採購完的家庭來說，有足夠的空間可以讓男孩們把戰利品攤開來整理，住起來非常舒適，隔天用完豐盛的自助早餐後又能活力滿滿地出發。", mapCode: "19 632 194*08", driveTime: "", ticket: { adult: 29640, child: 0, locked: true, note: "已訂房價（含稅）" } },
+      { sid: "sp044", name: "Kurashiki Royal Art Hotel", lat: 34.596761, lon: 133.7680556, desc: "🅿️ 飯店停車場 1 泊 ¥1,500，30 台。⚠️ 飯店 12/29 起改名「アートホテル倉敷」，招牌可能已換。 預算表現：四人入住含早餐的方案非常划算，通常落在 4,000 - 5,000 台幣之間，遠低於你的預算上限！ 亮點：這是一間就在「倉敷美觀地區」旁邊的四星級飯店。它最大的特色是客房空間在日本市區中非常寬敞（每間房都在 40 平方公尺以上）。對於自駕遊、剛在二手店大採購完的家庭來說，有足夠的空間可以讓男孩們把戰利品攤開來整理，住起來非常舒適，隔天用完豐盛的自助早餐後又能活力滿滿地出發。", mapCode: "19 632 194*08", driveTime: "", ticket: { adult: 27720, child: 0, locked: true, note: "已訂房價（含稅、服務費）" } },
     ],
   },
   {
@@ -191,14 +191,14 @@ window.HOTEL_INFO = [
     booking: { via: "Booking.com", room: "豪華雙床房・含早餐", guests: "2 大 2 小（9、11 歲）", checkIn: "15:00", checkOut: "11:00", price: 34800, pay: "到店付款（含其他稅費 ¥450）", cancelBy: "1/23 23:59 前免費取消" } },
   { day: "1/26", name: "APA Hotel 鳥取駅前南", location: "鳥取站南口", desc: "連通雙人房・含早餐，館內無大浴場", lat: 35.49225, lon: 134.22655, mapCode: "125 552 616*65", parking: "飯店自有平面停車場 1 泊 ¥500（15:00～翌 11:00），先到先停、不能預約、車位不多。滿車停提携「日ノ丸産業駅南パーキング」（步行約 5 分，停車券在櫃台買，15 小時內 ¥500／30 小時 ¥800）：第 1 MapCode 125 553 510*33、第 2 MapCode 125 552 598*16。",
     jpName: "アパホテル〈鳥取駅前南〉", zip: "〒680-0845", jpAddress: "鳥取県鳥取市富安2丁目138-2", tel: "0857-27-8811（APA 預約中心 0570-095-811）",
-    booking: { via: "Booking.com", room: "連通雙人房 禁菸・含早餐", guests: "2 大 2 小（9、11 歲）", checkIn: "15:00", checkOut: "10:00", price: 24120, pay: "Booking.com 自動刷卡", cancelBy: "1/24 23:59（日本時間）前免費取消" } },
+    booking: { via: "Booking.com", room: "連通雙人房 禁菸・含早餐", guests: "2 大 2 小（9、11 歲）", checkIn: "15:00（已申告 18:00–19:00 抵達，飯店已同意）", checkOut: "10:00", price: 24120, pay: "Booking.com 自動刷卡", cancelBy: "1/24 23:59（日本時間）前免費取消" } },
   { day: "1/27", name: "萬翠樓 (ManSuiRou) 三朝溫泉", location: "三朝溫泉", desc: "溫泉旅館，約 NT$5,100-5,500/晚含早餐", lat: 35.4116107, lon: 133.893098, mapCode: "345 272 014*11", parking: "旅館戶外停車場免費，35 台，不用預約、無尺寸限制。",
     jpName: "三朝薬師の湯 万翆楼", zip: "", jpAddress: "鳥取県東伯郡三朝町山田5", tel: "0858-43-0511",
     booking: { via: "樂天旅遊（訂單 21315090322228）", room: "日式客房 禁菸・含早餐（隔夜早餐方案，不含晚餐）", guests: "2 大 2 小（9、11 歲）", checkIn: "19:30–20:00（已申告）", checkOut: "10:00", price: 37400, pay: "已刷卡 NT$7,531（折扣後）・泡湯稅 ¥150/人現場付", cancelBy: "取消條件見樂天訂單頁" },
     note: "申告的抵達時間是 19:30–20:00。進度若提早或延後，先打 0858-43-0511 更新。不含晚餐，晚餐在倉吉新鮮館採買。" },
-  { day: "1/28", name: "Kurashiki Royal Art Hotel", location: "倉敷美觀", desc: "四人含早餐約 NT$4,000-5,000", lat: 34.596761, lon: 133.7680556, mapCode: "19 632 194*08", parking: "飯店停車場 1 泊 ¥1,500，30 台。⚠️ 飯店 12/29 起改名「アートホテル倉敷」，招牌可能已換。",
+  { day: "1/28", name: "Kurashiki Royal Art Hotel", location: "倉敷美觀", desc: "日式客房・含早餐 ¥27,720", lat: 34.596761, lon: 133.7680556, mapCode: "19 632 194*08", parking: "飯店停車場 1 泊 ¥1,500，30 台。⚠️ 飯店 12/29 起改名「アートホテル倉敷」，招牌可能已換。",
     jpName: "倉敷ロイヤルアートホテル", zip: "〒710-0055", jpAddress: "岡山県倉敷市阿知3-21-19", tel: "086-423-2400",
-    booking: { via: "Booking.com", room: "高級雙床房 禁菸", guests: "2 大 2 小（9、11 歲）", checkIn: "15:00", checkOut: "11:00", price: 29640, pay: "到店付款（含服務費 ¥2,695；可能先預刷保證金）", cancelBy: "1/26 23:59 前免費取消" } },
+    booking: { via: "Booking.com（12/8 新訂單）", room: "日式客房 禁菸・含早餐", guests: "2 大 2 小（9、11 歲）", checkIn: "15:00", checkOut: "11:00", price: 27720, pay: "到店付款（含服務費 ¥2,520；飯店可能先在信用卡暫時保留一筆金額）", cancelBy: "1/26 23:59（日本時間）前免費取消" } },
   { day: "1/29", name: "里士滿酒店姬路 (Richmond Hotel Himeji)", location: "JR 姬路站", desc: "親子友善，預算省", lat: 34.8241842, lon: 134.6875, mapCode: "24 247 474*14", parking: "飯店沒有自有停車場：停隣接的合作投幣停車場，1 泊 ¥900（飯店不代訂、不保證有位）。附近備案：ふくろうパーキング 姫路駅南 MapCode 24 247 476*73。",
     jpName: "リッチモンドホテル姫路", zip: "", jpAddress: "兵庫県姫路市南畝町2丁目7番地", tel: "079-225-6255",
     booking: { via: "Booking.com", room: "雙床房 附加床 禁菸", guests: "2 大 2 小（9、11 歲）", checkIn: "14:00", checkOut: "11:00", price: 20040, pay: "Booking.com 自動刷卡", cancelBy: "1/29 18:00 前免費取消" } },
@@ -278,6 +278,18 @@ window.CHECKLIST = [
 ];
 
 // 7. 租車資訊
+// 🧾 免稅（2026/11 起為「退稅制」：店內先付含稅價，出境時在機場海關確認後退稅）
+// 依 BOOKOFF 官方免稅店清單（inbound 頁）查證；其他店官網未標示，現場確認
+window.TAX_FREE = [
+  { re: "SUPER BAZAAR|駒ヶ林", s: "yes", note: "BOOKOFF 官方免稅店" },
+  { sid: "sp014", s: "yes", note: "BOOKOFF 三田寺村店：官方免稅店" },
+  { re: "倉敷笹沖", s: "yes", note: "BOOKOFF 官方免稅店（集換式卡片不適用免稅）" },
+  { re: "BOOKOFF.*(西長瀬|妹尾|東岡山|東古松|三宮|倉敷浜)", s: "yes", note: "BOOKOFF 官方免稅店" },
+  { re: "BOOKOFF.*(カインズ|南吉方|津山|兵庫太子|太子)", s: "no", note: "不在 BOOKOFF 官方免稅店清單" },
+  { re: "Bic ?Camera|ビックカメラ", s: "yes", note: "Bic Camera 免稅（櫃台辦理）" },
+  { re: "Hard ?Off|HARD OFF|ハードオフ|Hobby ?Off|HobbyOff|ホビーオフ|Off House|オフハウス|Treasure Factory|トレジャー|2nd Street|セカンドストリート|マンガ倉庫|Manga Soko|Otakara|お宝|御宝|AEON|永旺|イオン|youme|ゆめタウン|FLAT|NAGASAWA|明太子|まちパル|國際旅遊|Purple Town|Ajiso|コナン|賣店|茶店|LOFT|HANDS|播産館", s: "ask", note: "官網沒標示，結帳前問「免税できますか？」（同一店同一天滿 ¥5,000 未稅）" },
+];
+
 // ⛽ 還車前加滿油（App 會自動在「還車」前插入加油這一步）
 window.REFUEL_INFO = {
   name: "ENEOS Dr.Drive 三宮店",

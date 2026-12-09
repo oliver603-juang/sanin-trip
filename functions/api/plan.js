@@ -29,14 +29,23 @@ export async function onRequestPut(ctx) {
   const a = await auth(ctx);
   if (!a.ok) return json({ error: "bad code" }, 401);
   const raw = await ctx.request.text();
-  if (raw.length > 400000) return json({ error: "too big" }, 413);
+  if (raw.length > 1500000) return json({ error: "too big" }, 413);
   let body;
   try { body = JSON.parse(raw); } catch (e) { return json({ error: "bad json" }, 400); }
   if (a.claim) await ctx.env.PLAN.put("auth", a.claim);
   const cur = (await ctx.env.PLAN.get("plan", { type: "json" })) || { units: {} };
   const units = { ...cur.units };
   Object.entries(body.units || {}).forEach(([k, u]) => {
-    if (!/^[a-z]+(:[a-z0-9]+)?$/i.test(k) || !u || typeof u.t !== "number") return;
+    if (!/^[a-z]+(:[a-z0-9_-]+)?$/i.test(k) || !u || typeof u.t !== "number") return;
+    if (k === "exp") { // 記帳：聯集合併，刪除墓碑優先
+      const cur = (units.exp && units.exp.v) || { records: {}, deleted: {} };
+      const inc = u.v || {};
+      const deleted = { ...(cur.deleted || {}), ...(inc.deleted || {}) };
+      const records = {};
+      [cur.records || {}, inc.records || {}].forEach((src) => Object.entries(src).forEach(([rk, rv]) => { if (!deleted[rk]) records[rk] = rv; }));
+      units.exp = { t: Math.max(u.t, (units.exp && units.exp.t) || 0), v: { records, deleted }, by: String(u.by || "").slice(0, 20) };
+      return;
+    }
     if (!units[k] || u.t > units[k].t) units[k] = { t: u.t, v: u.v === undefined ? null : u.v, by: String(u.by || "").slice(0, 20) };
   });
   const out = { units, at: Date.now() };

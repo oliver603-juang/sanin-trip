@@ -392,6 +392,116 @@ const ApiKeyModal = ({ isOpen, onClose }) => {
 };
 
 // --- ExpenseModal ---
+// 🧾 收據自動分站：用收據日期時間＋店名找出行程中的那一站
+const RECEIPT_BRANDS = [
+  ["BOOKOFF", "ブックオフ", "BOOK OFF"], ["HARDOFF", "ハードオフ", "HARD OFF"], ["HOBBYOFF", "ホビーオフ", "HOBBY OFF"], ["OFFHOUSE", "オフハウス", "OFF HOUSE"],
+  ["AEON", "イオン", "永旺"], ["2NDSTREET", "セカンドストリート", "セカスト", "2ND STREET"], ["TREASUREFACTORY", "トレジャーファクトリー", "トレファク", "TREASURE FACTORY"],
+  ["MAXVALU", "マックスバリュ"], ["YOUME", "ゆめタウン"], ["BICCAMERA", "ビックカメラ", "BIC CAMERA"], ["LAMU", "ラ・ムー", "ラムー"], ["THEBIG", "ザ・ビッグ", "THE BIG"],
+  ["お宝市番館", "OTAKARAICHIBANKAN", "OTAKARA ICHIBANKAN"], ["マンガ倉庫", "MANGASOKO", "MANGA SOKO"], ["めんたいパーク", "明太子", "かねふく"], ["御宝発見", "お宝発見"],
+  ["NAGASAWA", "ナガサワ"], ["LOFT", "ロフト"], ["HANDS", "ハンズ"], ["ドーミーイン", "多美迎", "DORMY"], ["APA", "アパホテル"], ["ENEOS", "エネオス"],
+];
+const rcNorm = (t) => String(t || "").toUpperCase().replace(/[\s・･\-—_（）()［］\[\]「」【】,.。、]/g, "");
+const rcBrands = (t) => { const n = rcNorm(t); return RECEIPT_BRANDS.map((g, i) => (g.some((w) => n.includes(rcNorm(w))) ? i : -1)).filter((i) => i >= 0); };
+const rcDayIdx = (tripData, ts) => {
+  if (!ts) return -1; const d = new Date(ts);
+  return tripData.findIndex((day) => { const m = String(day.date || "").match(/(\d+)\/(\d+)/); return m && +m[1] === d.getMonth() + 1 && +m[2] === d.getDate(); });
+};
+const matchReceiptSpot = (tripData, store, ts, hasTime) => {
+  const di = rcDayIdx(tripData, ts); if (di < 0) return null;
+  const spots = tripData[di].spots; const b = rcBrands(store); const sn = rcNorm(store).replace(/(店|SHOP|STORE)$/, "");
+  const t = new Date(ts); const min = t.getHours() * 60 + t.getMinutes();
+  let best = null;
+  spots.forEach((s, i) => {
+    let sc = 0; const nm = rcNorm(s.name);
+    const sb = rcBrands(s.name);
+    if (b.length && b.some((x) => sb.includes(x))) sc += 10;
+    if (sn.length >= 3 && (nm.includes(sn.slice(0, 6)) || sn.includes(nm.slice(0, 6)))) sc += 5;
+    if (hasTime && s.time) {
+      const a = timeToMinutes(s.time), dep = a + parseStayDuration(s.stay || "40 min");
+      if (min >= a - 20 && min <= dep + 40) sc += 6; else sc -= Math.min(6, Math.abs(min - a) / 60);
+    }
+    if (!best || sc > best.sc) best = { sc, di, i, spot: s };
+  });
+  if (!best || best.sc < 6) return null;
+  return best;
+};
+// 記帳明細：每個品項一列
+const expenseRows = (tripData, expenses) => {
+  const where = {}; tripData.forEach((d, di) => d.spots.forEach((s, i) => { where[s.id] = { di, i, spot: s, date: d.date }; }));
+  const rows = [];
+  Object.entries(expenses || {}).forEach(([sid, recs]) => (recs || []).forEach((r) => {
+    const w = where[sid]; const sp = w ? w.spot : { name: sid, id: sid };
+    const tx = typeof taxOf === "function" ? taxOf(sp) : null;
+    const base = { recId: r.id, sid, day: w ? w.di + 1 : "", spot: sp.name, store: (r.note || "").replace(/^\d{4}\/\d{2}\/\d{2}( \d{2}:\d{2})?\s*/, "").split("・")[0].replace(/（.*$/, ""), ts: r.timestamp, by: r.by || "", tax: tx ? ({ yes: "免稅店", no: "非免稅", ask: "待確認" }[tx.s] || "") : "" };
+    if (r.itemsFull && r.itemsFull.length) {
+      const sum = r.itemsFull.reduce((a, it) => a + (+it.price || 0), 0);
+      r.itemsFull.forEach((it) => rows.push({ ...base, item: it.name, price: Math.round((+it.price || 0) * (sum && r.amount ? r.amount / sum : 1)), cat: it.cat || r.category || "other" }));
+    } else rows.push({ ...base, item: (r.note || "").split("・").slice(1).join("・") || r.note || "", price: r.amount || 0, cat: r.category || "other" });
+  }));
+  return rows.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+};
+const CAT_LABEL = { food: "🍜 餐飲", shopping: "🛍️ 購物", transport: "🚃 交通", parking: "🅿️ 停車", other: "📦 其他" };
+const ExpenseTable = ({ tripData, expenses, close }) => {
+  const [day, setDay] = useState(0);
+  const [group, setGroup] = useState("cat");
+  const all = useMemo(() => expenseRows(tripData, expenses), [tripData, expenses]);
+  const rows = all.filter((r) => !day || r.day === day);
+  const total = rows.reduce((a, r) => a + r.price, 0);
+  const groups = {}; rows.forEach((r) => { const k = group === "cat" ? (CAT_LABEL[r.cat] || r.cat) : group === "day" ? ("Day " + r.day) : (r.tax || "—"); groups[k] = (groups[k] || 0) + r.price; });
+  const fmtD = (ts) => { if (!ts) return ""; const d = new Date(ts); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const table = () => [["日期", "Day", "站", "店", "品名", "價格(¥)", "分類", "免稅", "記帳人"], ...rows.map((r) => [fmtD(r.ts), r.day, r.spot, r.store, r.item, r.price, (CAT_LABEL[r.cat] || r.cat).replace(/^\S+\s/, ""), r.tax, r.by])];
+  const dl = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+  const csv = () => { const t = table().map((r) => r.map((c) => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(",")).join("\r\n"); dl(new Blob(["﻿" + t], { type: "text/csv;charset=utf-8" }), "山陰冬遊記帳明細.csv"); };
+  const xlsx = async () => {
+    try {
+      if (!window.XLSX) await new Promise((ok, ng) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; sc.onload = ok; sc.onerror = ng; document.head.appendChild(sc); });
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(table()), "明細");
+      const sum = [["分組", "合計(¥)"], ...Object.entries(groups)];
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(sum), "統計");
+      window.XLSX.writeFile(wb, "山陰冬遊記帳明細.xlsx");
+    } catch (e) { csv(); }
+  };
+  const chip = (on) => ({ minHeight: 34, padding: "0 10px", borderRadius: 17, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700 });
+  return (
+    <Sheet title="📊 記帳明細（每個品項一列）" close={close}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {["全部", ...tripData.map((d, i) => "Day " + (i + 1))].map((t, i) => <button key={i} onClick={() => setDay(i)} style={chip(day === i)}>{t}</button>)}
+      </div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
+        統計：{[["cat", "分類"], ["day", "每天"], ["tax", "免稅"]].map(([k, t]) => <button key={k} onClick={() => setGroup(k)} style={chip(group === k)}>{t}</button>)}
+        <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+          <button onClick={csv} style={chip(false)}>⬇ CSV</button><button onClick={xlsx} style={chip(false)}>⬇ Excel</button>
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "#F7F4EE", borderRadius: 12, padding: "8px 12px" }}>
+        {Object.entries(groups).sort((a, b) => b[1] - a[1]).map(([k, v]) => (
+          <div key={k} style={{ display: "flex", fontSize: 13 }}><span style={{ flex: 1 }}>{k}</span><b style={{ fontFamily: MONO }}>¥{v.toLocaleString()}</b><span style={{ width: 48, textAlign: "right", color: METRO.sub, fontSize: 11 }}>{total ? Math.round((v / total) * 100) : 0}%</span></div>
+        ))}
+        <div style={{ display: "flex", fontSize: 14, fontWeight: 900, borderTop: `1px solid ${METRO.line}`, paddingTop: 4 }}><span style={{ flex: 1 }}>合計 {rows.length} 項</span><span style={{ fontFamily: MONO }}>¥{total.toLocaleString()}</span></div>
+      </div>
+      {rows.length === 0 ? <div style={{ fontSize: 13, color: METRO.sub }}>還沒有記帳。到站點按記帳，拍收據就會自動拆成明細。</div> : (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+            <thead><tr style={{ textAlign: "left", color: METRO.sub }}>{["日期", "Day", "站／店", "品名", "¥", "分類", "免稅"].map((h) => <th key={h} style={{ padding: "4px 6px", borderBottom: `1px solid ${METRO.line}`, whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map((r, i) => (
+              <tr key={i} style={{ borderBottom: `1px solid ${METRO.line}` }}>
+                <td style={{ padding: "4px 6px", whiteSpace: "nowrap", fontFamily: MONO }}>{fmtD(r.ts).slice(5)}</td>
+                <td style={{ padding: "4px 6px" }}>{r.day}</td>
+                <td style={{ padding: "4px 6px", minWidth: 120 }}>{metroShort(r.spot)}<div style={{ color: METRO.sub, fontSize: 11 }}>{r.store}</div></td>
+                <td style={{ padding: "4px 6px", minWidth: 120 }}>{r.item}</td>
+                <td style={{ padding: "4px 6px", fontFamily: MONO, textAlign: "right" }}>{r.price.toLocaleString()}</td>
+                <td style={{ padding: "4px 6px", whiteSpace: "nowrap" }}>{(CAT_LABEL[r.cat] || r.cat).split(" ")[0]}</td>
+                <td style={{ padding: "4px 6px", whiteSpace: "nowrap", fontSize: 11 }}>{r.tax}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      <div style={{ fontSize: 11, color: METRO.sub }}>收據有逐項明細的會拆成多列（折扣已併入品項）；沒有明細的整張算一列。分類以 AI 判斷的品項分類為準，沒有就用整張收據的分類。</div>
+    </Sheet>
+  );
+};
 const ExpenseModal = ({
   isOpen,
   onClose,
@@ -408,6 +518,10 @@ const ExpenseModal = ({
   isAnalyzingReceipt,
   quotaStatus,
   twdJpyRate,
+  receiptTarget,
+  spotOptions,
+  setPendingTarget,
+  openExpenseTable,
 }) => {
   const Icons = window.Icons;
   const [sortConfig, setSortConfig] = useState({
@@ -602,6 +716,19 @@ const ExpenseModal = ({
                             </div>
                           )}
                         </div>
+                        {receiptTarget && (() => {
+                          const t = receiptTarget(item);
+                          return (
+                            <div className="mt-1 flex items-center gap-1 text-[11px]">
+                              <span className={t.auto ? "text-green-700 font-bold" : "text-amber-700 font-bold"}>{t.auto ? "→ 自動分到" : "⚠️ 找不到對應站，記在"}</span>
+                              <select value={t.spotId} onChange={(e) => setPendingTarget && setPendingTarget(item.id, e.target.value)} className="flex-1 min-w-0 border border-gray-200 rounded px-1 py-0.5 text-[11px] bg-white">
+                                {(spotOptions || []).map((g) => (
+                                  <optgroup key={g.label} label={g.label}>{g.spots.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</optgroup>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })()}
                       </>
                     )}
                   </div>
@@ -620,6 +747,7 @@ const ExpenseModal = ({
             <div className="flex justify-between items-center mb-2">
               <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
                 歷史紀錄
+                {openExpenseTable && <button onClick={openExpenseTable} className="ml-2 normal-case text-[11px] text-[#1767B3] font-bold">📊 全部明細</button>}
               </span>
               <div className="flex gap-1">
                 <button
@@ -3727,6 +3855,7 @@ const MetroTab = ({
   const openRadar = (dayIdx) => { setRadarDay(dayIdx); setRadarOpen(true); };
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
+  useEffect(() => { window.__metroToast = (t) => showToast(t); return () => { if (window.__metroToast) window.__metroToast = null; }; });
   const showToast = (text, undo) => {
     clearTimeout(toastTimer.current);
     setToast({ text, undo });
@@ -3836,7 +3965,7 @@ const MetroTab = ({
         </div>
       )}
       {view.level === "ring" && (
-        <RingHome {...common} planSync={organize && organize.planSync} gpsOn={gpsOn} gps={gps} enableGps={enableGps} openSettings={openSettings} openKeyModal={openKeyModal} twdJpyRate={twdJpyRate} setTwdJpyRate={setTwdJpyRate} showToast={showToast}
+        <RingHome {...common} planSync={organize && organize.planSync} openExpenseTable={organize && organize.openExpenseTable} gpsOn={gpsOn} gps={gps} enableGps={enableGps} openSettings={openSettings} openKeyModal={openKeyModal} twdJpyRate={twdJpyRate} setTwdJpyRate={setTwdJpyRate} showToast={showToast}
           openSim={() => setSimOpen(true)} shoppingList={shoppingList} />
       )}
       {view.level === "day" && <DayLine {...common} dayIdx={view.day} openDetail={openDetail} depart={depart} winterRoutes={winterRoutes} organize={organize} openKeyModal={openKeyModal} showToast={showToast} />}
@@ -4925,7 +5054,7 @@ const PlanSyncChip = ({ ps, showToast }) => {
     </>
   );
 };
-const RingHome = ({ planSync, tripData, st, now, go, gpsOn, gps, enableGps, openSettings, openSim, shoppingList, sim, delay, openKeyModal, twdJpyRate, setTwdJpyRate, showToast }) => {
+const RingHome = ({ planSync, openExpenseTable, tripData, st, now, go, gpsOn, gps, enableGps, openSettings, openSim, shoppingList, sim, delay, openKeyModal, twdJpyRate, setTwdJpyRate, showToast }) => {
   const [sheet, setSheet] = useState(null); // "sos" | "hotel"
   const rm = returnMode(st, tripData);
   const [fuelDone, setFuelDone] = useState(() => localStorage.getItem("metro_fuel") === "1");
@@ -5008,6 +5137,7 @@ const RingHome = ({ planSync, tripData, st, now, go, gpsOn, gps, enableGps, open
       </div>
 
       {planSync && <PlanSyncChip ps={planSync} showToast={showToast} />}
+      {openExpenseTable && <button onClick={() => { haptic(); openExpenseTable(); }} style={{ margin: "0 16px 8px", minHeight: 40, borderRadius: 20, border: `1px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700, textAlign: "left", padding: "0 12px" }}>📊 記帳明細（每個品項一列・可匯出 CSV／Excel）</button>}
       {/* 路線圖 */}
       <div style={{ margin: "0 16px", background: "#fff", borderRadius: 24, border: `1px solid ${METRO.line}`, padding: "10px 0 4px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 16px" }}>
@@ -6618,6 +6748,8 @@ function App() {
   const [aiLoading, setAiLoading] = useState(false);
   const [isAnalyzingReceipt, setIsAnalyzingReceipt] = useState(false);
   const [pendingReceipts, setPendingReceipts] = useState([]);
+  const [pendingTargets, setPendingTargets] = useState({}); // 使用者手動改的分站
+  const [expTableOpen, setExpTableOpen] = useState(false);
   const [quotaStatus, setQuotaStatus] = useState({
     type: "normal",
     text: "AI Ready",
@@ -6754,6 +6886,15 @@ function App() {
   const planLastSer = useRef(null);
   const planBusy = useRef(false);
   const planJoin = useRef(hotLS("planJoin", "") === "1");
+  const expensesRef = useRef(expenses); expensesRef.current = expenses;
+  const expLastSer = useRef(null);
+  useEffect(() => {
+    const ser = JSON.stringify(expenses);
+    if (expLastSer.current === null) { expLastSer.current = ser; return; }
+    if (ser === expLastSer.current) return;
+    expLastSer.current = ser;
+    clearTimeout(planPushTimer.current); planPushTimer.current = setTimeout(() => planSync(true), 1500);
+  }, [expenses]);
   const planPushTimer = useRef(null);
   const planUnitsRef = useRef(planUnits); planUnitsRef.current = planUnits;
   const planCodeRef = useRef(planCode); planCodeRef.current = planCode;
@@ -6775,9 +6916,9 @@ function App() {
       if (planJoin.current && Object.keys(remote).length) {
         // 這台是後加入的裝置：整份行程改成雲端版本（這台原本的修改不上傳）
         Object.keys(local).forEach((k) => { if (!remote[k]) { const empty = /^(order|custom):/.test(k) ? null : {}; if (planSer(local[k]) !== planSer(empty) && !(local[k] && planSer(local[k]) === "{}")) apply[k] = empty; ts[k] = 0; } });
-        Object.keys(remote).forEach((k) => { apply[k] = remote[k].v; ts[k] = remote[k].t; });
+        Object.keys(remote).filter((k) => k !== "exp").forEach((k) => { apply[k] = remote[k].v; ts[k] = remote[k].t; });
       } else
-      new Set([...Object.keys(local), ...Object.keys(remote)]).forEach((k) => {
+      new Set([...Object.keys(local), ...Object.keys(remote)].filter((k) => k !== "exp")).forEach((k) => {
         const lt = ts[k] || 0, rt = (remote[k] && remote[k].t) || 0;
         if (rt > lt) { apply[k] = remote[k].v; ts[k] = rt; }
         else if (lt > rt) push[k] = { t: lt, v: local[k] === undefined ? null : local[k], by: hotLS("sync_name", "") };
@@ -6796,6 +6937,29 @@ function App() {
         if ("start" in apply) setDayStartTimes(apply.start || {});
         if ("modes" in apply) setTransportModes(apply.modes || {});
       }
+      // 💴 記帳：聯集合併（各裝置新增都保留；刪除用墓碑），伺服器端也做聯集
+      let expChanged = 0;
+      try {
+        const rv = (remote.exp && remote.exp.v) || { records: {}, deleted: {} };
+        const ldel = JSON.parse(localStorage.getItem("exp_deleted") || "{}");
+        const del = { ...(rv.deleted || {}), ...ldel };
+        const local = {}; Object.entries(expensesRef.current || {}).forEach(([sid, recs]) => (recs || []).forEach((r) => { local[sid + "|" + r.id] = { ...r, spotId: sid }; }));
+        const merged = {};
+        Object.entries(rv.records || {}).forEach(([k, r]) => { if (!del[k]) merged[k] = r; });
+        let needPush = Object.keys(ldel).some((k) => !(rv.deleted || {})[k]);
+        Object.entries(local).forEach(([k, r]) => { if (del[k]) return; if (!merged[k]) { merged[k] = r; needPush = true; } });
+        const localKeys = Object.keys(local).filter((k) => !del[k]).sort().join(",");
+        const mergedKeys = Object.keys(merged).sort().join(",");
+        if (localKeys !== mergedKeys || Object.keys(local).some((k) => del[k])) {
+          const next = {}; Object.entries(merged).forEach(([k, r]) => { const { spotId, ...rec } = r; const sid = spotId || k.split("|")[0]; (next[sid] = next[sid] || []).push(rec); });
+          Object.values(next).forEach((list) => list.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)));
+          expLastSer.current = JSON.stringify(next);
+          expChanged = Object.keys(merged).length - Object.keys(local).filter((k) => !del[k]).length;
+          setExpenses(next);
+        }
+        if (needPush) push.exp = { t: Date.now(), v: { records: merged, deleted: del }, by: hotLS("sync_name", "") };
+        localStorage.setItem("exp_deleted", JSON.stringify(del));
+      } catch (e) {}
       if (Object.keys(push).length) {
         const w = await fetch("/api/plan", { method: "PUT", headers: hdr, body: JSON.stringify({ units: push }) });
         if (w.status === 401) { setPlanStatus({ state: "err", text: "家庭密碼不對，請重新輸入" }); planBusy.current = false; return; }
@@ -6805,7 +6969,7 @@ function App() {
       planSaveTs();
       const now = new Date(); const t = (now.getMonth() + 1) + "/" + now.getDate() + " " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
       hotSet("planLast", t);
-      setPlanStatus({ state: "ok", text: (keys.length ? "⬇ 已套用其他裝置的修改・" : Object.keys(push).length ? "⬆ 已上傳修改・" : "已是最新・") + t, applied: keys.length ? Date.now() : 0 });
+      setPlanStatus({ state: "ok", text: (expChanged > 0 ? `💴 收到 ${expChanged} 筆記帳・` : "") + (keys.length ? "⬇ 已套用其他裝置的修改・" : Object.keys(push).length ? "⬆ 已上傳修改・" : "已是最新・") + t, applied: keys.length ? Date.now() : 0 });
     } catch (e) {
       setPlanStatus({ state: "warn", text: "離線或伺服器沒回應，連網後會自動再同步" });
     }
@@ -7238,6 +7402,15 @@ function App() {
     return () => window.removeEventListener("online", onOnline);
   }, []);
 
+  // 收據分站：手動選的 > 自動比對（日期＋店名＋時間）> 目前這站
+  const spotIndex = useMemo(() => { const m = {}; tripData.forEach((d, di) => d.spots.forEach((sp, i) => { m[sp.id] = { di, i, label: `Day ${di + 1} #${i + 1} ${metroShort(sp.name)}` }; })); return m; }, [tripData]);
+  const spotOptions = useMemo(() => tripData.map((d, di) => ({ label: `Day ${di + 1} ${d.date}`, spots: d.spots.map((sp, i) => ({ id: sp.id, label: `#${i + 1} ${metroShort(sp.name)}` })) })), [tripData]);
+  const receiptTarget = (p) => {
+    if (pendingTargets[p.id]) return { spotId: pendingTargets[p.id], auto: true };
+    const m = p.store || p.timestamp ? matchReceiptSpot(tripData, p.store || p.note, p.timestamp, p.hasTime) : null;
+    if (m) return { spotId: m.spot.id, auto: true };
+    return { spotId: currentEditingSpot ? currentEditingSpot.id : "", auto: false };
+  };
   const saveExpense = () => {
     const newRecs = [];
     const timestamp = Date.now();
@@ -7269,6 +7442,7 @@ function App() {
         }
         const conv = toJpyRec(parseInt(p.amount), p.currency || "JPY");
         newRecs.push({
+          _spot: receiptTarget(p).spotId,
           id: timestamp + idx + 100,
           timestamp: recordTime,
           note: p.note,
@@ -7280,9 +7454,9 @@ function App() {
     });
     if (newRecs.length > 0) {
       // 疑似重複偵測：同景點已有「金額相同＋消費時間差1分鐘內」的記錄（含家人同步的）→ 確認後才入帳
-      const existing = expenses[currentEditingSpot.id] || [];
+      const allExisting = Object.values(expenses).flat();
       const dups = newRecs.filter((r) =>
-        existing.some(
+        allExisting.some(
           (e) =>
             e.amount === r.amount &&
             Math.abs((e.timestamp || 0) - (r.timestamp || 0)) < 60000
@@ -7303,16 +7477,20 @@ function App() {
       const finalRecs = SYNC_BASE
         ? newRecs.map((r) => ({ ...r, by: getSyncName() }))
         : newRecs;
-      setExpenses((p) => ({
-        ...p,
-        [currentEditingSpot.id]: [
-          ...(p[currentEditingSpot.id] || []),
-          ...finalRecs,
-        ],
-      }));
+      // 依收據自動分站（手動記帳＝目前這站）
+      const bySpot = {};
+      finalRecs.forEach((r) => { const k = r._spot || currentEditingSpot.id; const { _spot, ...rec } = r; (bySpot[k] = bySpot[k] || []).push(rec); });
+      setExpenses((p) => { const n = { ...p }; Object.entries(bySpot).forEach(([k, list]) => { n[k] = [...(n[k] || []), ...list]; }); return n; });
+      const moved = Object.keys(bySpot).filter((k) => k !== currentEditingSpot.id);
+      const unmatched = pendingReceipts.filter((p) => p.isChecked && !p.isAnalyzing && !receiptTarget(p).auto && !pendingTargets[p.id]).length;
+      if (window.__metroToast && (moved.length || unmatched)) {
+        const names = moved.map((k) => { const o = spotIndex[k]; return o ? o.label : k; });
+        window.__metroToast((moved.length ? "🧾 已自動分到：" + names.join("、") : "") + (unmatched ? (moved.length ? "；" : "") + `⚠️ ${unmatched} 張找不到對應站，記在「${metroShort(currentEditingSpot.name)}」` : ""));
+      }
+      setPendingTargets({});
       // 推送到雲端（離線時留在佇列，連網自動補傳）
       finalRecs.forEach((r) =>
-        enqueueSync({ type: "put", spotId: currentEditingSpot.id, recId: r.id, rec: r })
+        enqueueSync({ type: "put", spotId: r._spot || currentEditingSpot.id, recId: r.id, rec: r })
       );
       flushSyncQueue().then((remain) => {
         if (remain === 0) {
@@ -7330,6 +7508,7 @@ function App() {
     }
   };
   const deleteExpense = (sid, rid) => {
+    try { const d = JSON.parse(localStorage.getItem("exp_deleted") || "{}"); d[sid + "|" + rid] = Date.now(); localStorage.setItem("exp_deleted", JSON.stringify(d)); } catch (e) {}
     setExpenses((p) => ({ ...p, [sid]: p[sid].filter((r) => r.id !== rid) }));
     // 同步刪除雲端記錄
     enqueueSync({ type: "del", spotId: sid, recId: rid });
@@ -7503,7 +7682,7 @@ function App() {
 4. category：消費分類，從以下擇一：food(餐飲/超商食品)、shopping(購物/藥妝/玩具/雜貨)、transport(加油/過路費/交通票)、parking(停車費)、other(其他)
 5. items：主要品項摘要，最多列 3 項、共 15 字內（例如「牛丼×2、味噌湯」），超過加「等」；看不清楚回傳 null
 6. currency：幣別判斷。日本收據（円、税込、日文格式）回傳 "JPY"；台灣收據（NT$、新台幣、統一發票、台灣門市如超商/LOUISA/路易莎）回傳 "TWD"；其他國家回傳 ISO 代碼
-7. itemsFull：完整逐項明細陣列 [{"name":"品名","price":淨價數字}, ...]，規則：
+7. itemsFull：完整逐項明細陣列 [{"name":"品名","price":淨價數字,"cat":"該品項分類（food/shopping/transport/parking/other）"}, ...]，規則：
    - 「免税5%引き」「値引」「割引」等折扣行不是獨立品項，要併入前一項算成折後淨價
    - ¥0 的行（如付款方式、VISA免税優待、袋代0円）與「小計」「合計」「お預り」「お釣り」行都排除
    - 品名保留收據原文即可；同品項×N 就寫「品名×N」價格寫合計
@@ -7530,6 +7709,8 @@ function App() {
                   currency: cur,
                   note: displayNote,
                   itemsFull: Array.isArray(json.itemsFull) ? json.itemsFull : null,
+                  store: json.store || "",
+                  hasTime: !!(json.date && /\d{1,2}:\d{2}/.test(json.date)),
                   category: json.category || "other",
                   timestamp: json.date
                     ? new Date(json.date).getTime()
@@ -7810,7 +7991,7 @@ function App() {
           runIntelAll={(dayIdx) => setIntelAllRequest({ t: Date.now(), dayIdx })}
           addCustomSpot={addCustomSpot}
           removeCustomSpot={removeCustomSpot}
-          organize={{ composeDay, moveSpotTo, toggleSkip, insertSpotAt, skipMap, setDayOrder, planSync: planSyncApi }}
+          organize={{ composeDay, moveSpotTo, toggleSkip, insertSpotAt, skipMap, setDayOrder, planSync: planSyncApi, openExpenseTable: () => setExpTableOpen(true) }}
           addShoppingItem={addShoppingItem}
           intelAllRequest={intelAllRequest}
           simRequest={metroSimRequest}
@@ -8047,6 +8228,10 @@ function App() {
         setExpenseForm={setExpenseForm}
         handleImageUpload={handleImageUpload}
         pendingReceipts={pendingReceipts}
+        receiptTarget={receiptTarget}
+        spotOptions={spotOptions}
+        setPendingTarget={(id, sid) => setPendingTargets((p) => ({ ...p, [id]: sid }))}
+        openExpenseTable={() => setExpTableOpen(true)}
         saveExpense={saveExpense}
         expenses={expenses}
         deleteExpense={deleteExpense}
@@ -8061,6 +8246,7 @@ function App() {
         }
         isAnalyzingReceipt={isAnalyzingReceipt}
       />
+      {expTableOpen && <ExpenseTable tripData={tripData} expenses={expenses} close={() => setExpTableOpen(false)} />}
       <EmailModal
         isOpen={isEmailModalOpen}
         onClose={() => setIsEmailModalOpen(false)}

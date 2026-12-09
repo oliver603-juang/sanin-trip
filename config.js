@@ -109,7 +109,7 @@ window.RAW_KML_DATA = [
   {
     dayId: "day6", date: "1/30 (六)", title: "沿海回程至神戶", themeColor: "bg-[#B8C9DD]", defaultStart: "08:30",
     spots: [
-      { sid: "sp058", defaultStay: "0 min", name: "中央地下駐車場（大手前地下駐車場）", lat: 34.8344235, lon: 134.6930485, desc: "🕘 09:00 - 10:15", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
+      { sid: "sp058", defaultStay: "0 min", name: "タイムズ姫路護国神社（Gokoku Shrine 參拜者停車場）", lat: 34.8352732, lon: 134.6939432, desc: "🅿️ 原本的中央地下駐車場（大手前地下）Google 顯示整修中，改停這裡。Times 經營、24 小時、30 台、地面平面（RV／1BOX 廂型車可）、無柵欄車牌辨識，出場在繳費機輸入車號付款（可刷卡／電子錢包）。離姬路城櫻門橋最近。費率以現場看板為準（網友回報白天最高約 ¥900，17 點後另計夜間）。1/30 是週六、只有 30 台，建議 8:30 前到；滿車備案：大手前公園地下駐車場（本町 68，約 323 台，7:00–23:00，出發前確認是否也在整修）。", mapCode: "24 278 768*86", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp059", defaultStay: "50 min", name: "步行到 姬路城", lat: 34.839449, lon: 134.6939047, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp060", defaultStay: "15 min", name: "步行到 高田之馬場 (高田の馬場) Takata-no-baba", lat: 34.8355162, lon: 134.691956, desc: "位於姬路城正對面的大型土特產店，商品種類齊全，包含熱門的立體紙雕、白皮革製品與各種文創小物。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp061", defaultStay: "10 min", name: "步行到 姬路城賣店 Himeji Castle Souvenir Store", lat: 34.8382958, lon: 134.6926893, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },

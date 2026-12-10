@@ -5699,34 +5699,58 @@ const TaxBadge = ({ s, showToast }) => {
 // 🛣️ 實際道路路徑：OSRM（routing.openstreetmap.de，免金鑰）逐段查，結果永久快取在這台裝置；查不到就保留直線虛線
 const ROUTE_MEM = {};
 let ROUTE_LS = null;
-const routeLS = () => { if (!ROUTE_LS) { try { ROUTE_LS = JSON.parse(localStorage.getItem("road_routes_v1") || "{}"); } catch (e) { ROUTE_LS = {}; } } return ROUTE_LS; };
-const routeSave = () => { try { localStorage.setItem("road_routes_v1", JSON.stringify(ROUTE_LS)); } catch (e) { /* 空間不足就只留記憶體 */ } };
+const routeLS = () => { if (!ROUTE_LS) { try { localStorage.removeItem("road_routes_v1"); ROUTE_LS = JSON.parse(localStorage.getItem("road_routes_v2") || "{}"); } catch (e) { ROUTE_LS = {}; } } return ROUTE_LS; };
+const routeSave = () => { try { localStorage.setItem("road_routes_v2", JSON.stringify(ROUTE_LS)); } catch (e) { /* 空間不足就只留記憶體 */ } };
 const ROUTE_Q = { p: Promise.resolve() };
+const roadStraightM = (a, b) => { const t = Math.PI / 180, dLa = (b.lat - a.lat) * t, dLo = (b.lon - a.lon) * t;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * t) * Math.cos(b.lat * t) * Math.sin(dLo / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
+const roadGet = async (u) => {
+  try {
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const tm = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
+    const r = await fetch(u, ctl ? { signal: ctl.signal } : undefined);
+    if (tm) clearTimeout(tm);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.code === "Ok" ? j : null;
+  } catch (e) { return null; }
+};
+const roadRoute = async (base, a, b) => {
+  const j = await roadGet(base + "/route/v1/driving/" + a.lon.toFixed(6) + "," + a.lat.toFixed(6) + ";" + b.lon.toFixed(6) + "," + b.lat.toFixed(6) + "?overview=full&geometries=geojson");
+  const rt = j && j.routes && j.routes[0];
+  return rt ? { c: rt.geometry.coordinates.map((p) => [Math.round(p[1] * 1e5) / 1e5, Math.round(p[0] * 1e5) / 1e5]), d: Math.round(rt.distance), t: Math.round(rt.duration) } : null;
+};
+// 站點座標剛好落在高速公路上（例：星陵台的店緊貼神戸淡路鳴門道）時，路線會被吸到高速公路、繞到淡路島再迴轉。
+// 偵測到繞太遠，就在兩端周圍 70／150 m 各取 8 個點，用 table 一次比出最短的上下車點，再重畫
+const roadUnsnap = async (base, a, b, first) => {
+  const ring = (p) => { const o = [p]; [70, 150].forEach((r) => { for (let k = 0; k < 8; k++) { const g = (k * Math.PI) / 4;
+    o.push({ lat: p.lat + (r * Math.cos(g)) / 110540, lon: p.lon + (r * Math.sin(g)) / (111320 * Math.cos((p.lat * Math.PI) / 180)) }); } }); return o; };
+  const pa = ring(a), pb = ring(b), all = pa.concat(pb);
+  const j = await roadGet(base + "/table/v1/driving/" + all.map((p) => p.lon.toFixed(6) + "," + p.lat.toFixed(6)).join(";") +
+    "?sources=" + pa.map((_, i) => i).join(";") + "&destinations=" + pb.map((_, i) => i + pa.length).join(";") + "&annotations=distance");
+  if (!j || !j.distances) return first;
+  let best = null;
+  j.distances.forEach((row, i) => row.forEach((d, k) => { if (d != null && (!best || d < best.d)) best = { d, i, k }; }));
+  if (!best || best.d > first.d * 0.8) return first;
+  const r = await roadRoute(base, pa[best.i], pb[best.k]);
+  if (!r || r.d > first.d * 0.8) return first;
+  r.c = [[a.lat, a.lon]].concat(r.c, [[b.lat, b.lon]]);
+  return r;
+};
 const fetchRoadLeg = (a, b, mode) => {
   const k = mode + ":" + a.lat.toFixed(5) + "," + a.lon.toFixed(5) + ">" + b.lat.toFixed(5) + "," + b.lon.toFixed(5);
   if (ROUTE_MEM[k]) return ROUTE_MEM[k];
   const c = routeLS()[k];
   if (c) return (ROUTE_MEM[k] = Promise.resolve(c));
-  const coords = a.lon + "," + a.lat + ";" + b.lon + "," + b.lat;
-  const urls = mode === "walk"
-    ? ["https://routing.openstreetmap.de/routed-foot/route/v1/driving/" + coords]
-    : ["https://routing.openstreetmap.de/routed-car/route/v1/driving/" + coords, "https://router.project-osrm.org/route/v1/driving/" + coords];
+  const bases = mode === "walk" ? ["https://routing.openstreetmap.de/routed-foot"] : ["https://routing.openstreetmap.de/routed-car", "https://router.project-osrm.org"];
   // 排隊一段一段查（約 0.25 秒一段），避免對免費伺服器同時送太多請求
   const run = ROUTE_Q.p.then(async () => {
-    for (const u of urls) {
-      try {
-        const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const tm = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
-        const r = await fetch(u + "?overview=full&geometries=geojson", ctl ? { signal: ctl.signal } : undefined);
-        if (tm) clearTimeout(tm);
-        if (!r.ok) continue;
-        const j = await r.json();
-        const rt = j && j.code === "Ok" && j.routes && j.routes[0];
-        if (!rt) continue;
-        const out = { c: rt.geometry.coordinates.map((p) => [Math.round(p[1] * 1e5) / 1e5, Math.round(p[0] * 1e5) / 1e5]), d: Math.round(rt.distance), t: Math.round(rt.duration) };
-        routeLS()[k] = out; routeSave();
-        return out;
-      } catch (e) { /* 換下一個伺服器 */ }
+    for (const base of bases) {
+      let out = await roadRoute(base, a, b);
+      if (!out) continue;
+      if (mode === "car" && out.d > roadStraightM(a, b) * 1.8 + 1000) out = await roadUnsnap(base, a, b, out);
+      routeLS()[k] = out; routeSave();
+      return out;
     }
     return null;
   });

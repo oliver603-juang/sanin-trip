@@ -1,4 +1,4 @@
-const APP_VERSION = '63'; // 與 index.html 的 ?v= 保持一致
+const APP_VERSION = '64'; // 與 index.html 的 ?v= 保持一致
 const CACHE_NAME = 'trip-2027-sanin-v' + APP_VERSION;
 const ASSETS_TO_CACHE = [
   './',
@@ -57,6 +57,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = req.url;
+  if (/routing\.openstreetmap\.de|router\.project-osrm\.org/.test(url)) return; // 道路路徑：App 自己存在 localStorage，不進快取
   const isNetworkFirst = NETWORK_FIRST.some((f) => url.includes(f));
   const sameOrigin = url.startsWith(self.location.origin);
 

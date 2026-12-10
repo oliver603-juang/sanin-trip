@@ -4762,7 +4762,8 @@ const RouteFindMap = ({ spots, cur, color, items, active, setActive }) => {
       pts.push([x.lat, x.lon]);
       L.marker([x.lat, x.lon], { icon: pin(done ? "#B8B2A7" : color, String(i + 1), 24), zIndexOffset: 500 }).addTo(g).bindTooltip((i + 1) + ". " + hotEsc(x.name), { direction: "top" });
     });
-    if (pts.length > 1) L.polyline(pts, { color, weight: 4, opacity: 0.7, dashArray: "6 6" }).addTo(g);
+    const gen = (layers.current.gen = (layers.current.gen || 0) + 1);
+    drawRoadLegs(g, buildRoadLegs(spots, null), color, () => mapRef.current === map && layers.current.gen === gen);
   }, [spots.map((x) => x.id).join(","), cur, color]);
   // 搜尋結果（字母）
   useEffect(() => {
@@ -5695,6 +5696,72 @@ const TaxBadge = ({ s, showToast }) => {
   return <span role="button" title={t.note} onClick={(e) => { e.stopPropagation(); haptic(); showToast && showToast("🧾 " + t.note + "。退稅制：店內先付含稅價，出境當天在神戶機場海關確認後退稅，商品要帶在身上（不能託運）。"); }}
     style={{ height: 20, padding: "0 7px", borderRadius: 10, background: st[2], color: st[1], fontSize: 11, fontWeight: 900, display: "inline-flex", alignItems: "center", cursor: "pointer", whiteSpace: "nowrap" }}>{st[0]}</span>;
 };
+// 🛣️ 實際道路路徑：OSRM（routing.openstreetmap.de，免金鑰）逐段查，結果永久快取在這台裝置；查不到就保留直線虛線
+const ROUTE_MEM = {};
+let ROUTE_LS = null;
+const routeLS = () => { if (!ROUTE_LS) { try { ROUTE_LS = JSON.parse(localStorage.getItem("road_routes_v1") || "{}"); } catch (e) { ROUTE_LS = {}; } } return ROUTE_LS; };
+const routeSave = () => { try { localStorage.setItem("road_routes_v1", JSON.stringify(ROUTE_LS)); } catch (e) { /* 空間不足就只留記憶體 */ } };
+const ROUTE_Q = { p: Promise.resolve() };
+const fetchRoadLeg = (a, b, mode) => {
+  const k = mode + ":" + a.lat.toFixed(5) + "," + a.lon.toFixed(5) + ">" + b.lat.toFixed(5) + "," + b.lon.toFixed(5);
+  if (ROUTE_MEM[k]) return ROUTE_MEM[k];
+  const c = routeLS()[k];
+  if (c) return (ROUTE_MEM[k] = Promise.resolve(c));
+  const coords = a.lon + "," + a.lat + ";" + b.lon + "," + b.lat;
+  const urls = mode === "walk"
+    ? ["https://routing.openstreetmap.de/routed-foot/route/v1/driving/" + coords]
+    : ["https://routing.openstreetmap.de/routed-car/route/v1/driving/" + coords, "https://router.project-osrm.org/route/v1/driving/" + coords];
+  // 排隊一段一段查（約 0.25 秒一段），避免對免費伺服器同時送太多請求
+  const run = ROUTE_Q.p.then(async () => {
+    for (const u of urls) {
+      try {
+        const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const tm = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
+        const r = await fetch(u + "?overview=full&geometries=geojson", ctl ? { signal: ctl.signal } : undefined);
+        if (tm) clearTimeout(tm);
+        if (!r.ok) continue;
+        const j = await r.json();
+        const rt = j && j.code === "Ok" && j.routes && j.routes[0];
+        if (!rt) continue;
+        const out = { c: rt.geometry.coordinates.map((p) => [Math.round(p[1] * 1e5) / 1e5, Math.round(p[0] * 1e5) / 1e5]), d: Math.round(rt.distance), t: Math.round(rt.duration) };
+        routeLS()[k] = out; routeSave();
+        return out;
+      } catch (e) { /* 換下一個伺服器 */ }
+    }
+    return null;
+  });
+  ROUTE_Q.p = run.then(() => new Promise((ok) => setTimeout(ok, 250)), () => null);
+  ROUTE_MEM[k] = run.then((v) => { if (!v) delete ROUTE_MEM[k]; return v; });
+  return ROUTE_MEM[k];
+};
+// 把一天的站排成「一段一段」：含 🚶 步行段、🅿️ 走回停車場、⛽ 加油
+const buildRoadLegs = (spots, start) => {
+  const ok = (p) => p && typeof p.lat === "number" && typeof p.lon === "number";
+  const legs = []; let prev = ok(start) ? start : null; let mode = "car";
+  spots.forEach((x) => {
+    if (!ok(x)) return;
+    if (prev) legs.push({ a: prev, b: x, mode });
+    prev = x; const ns = x.nextStop;
+    mode = ns && ns.mode === "walk" ? "walk" : "car";
+    if (ns && ok(ns.backToCar)) { legs.push({ a: x, b: ns.backToCar, mode: "walk" }); prev = ns.backToCar; mode = "car"; }
+    if (ns && ok(ns.refuel)) { legs.push({ a: prev, b: ns.refuel, mode: "car", gas: true }); prev = ns.refuel; mode = "car"; }
+  });
+  return legs.filter((l) => Math.abs(l.a.lat - l.b.lat) + Math.abs(l.a.lon - l.b.lon) > 0.0002);
+};
+// 先畫淡淡的直線，實際路徑查到一段就換一段；開車＝實線、步行＝點線
+const drawRoadLegs = (group, legs, color, alive) => {
+  legs.forEach((leg) => {
+    const walk = leg.mode === "walk";
+    const ph = L.polyline([[leg.a.lat, leg.a.lon], [leg.b.lat, leg.b.lon]], { color, weight: 3, opacity: 0.35, dashArray: "4 8" }).addTo(group);
+    fetchRoadLeg(leg.a, leg.b, leg.mode).then((r) => {
+      if (!r || !alive()) return;
+      group.removeLayer(ph);
+      const tip = (walk ? "🚶 步行" : "🚗 開車") + " 約 " + Math.max(1, Math.round(r.t / 60)) + " 分・" + (r.d >= 1000 ? (r.d / 1000).toFixed(1) + " km" : r.d + " m") + "（不含塞車）";
+      if (!walk) L.polyline(r.c, { color: "#fff", weight: 8, opacity: 0.7 }).addTo(group);
+      L.polyline(r.c, walk ? { color, weight: 4, opacity: 0.95, dashArray: "1 7", lineCap: "round" } : { color, weight: 5, opacity: 0.85 }).addTo(group).bindTooltip(tip, { sticky: true });
+    });
+  });
+};
 const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onMarker }) => {
   const el = useRef(null);
   const openRef = useRef(onOpen); openRef.current = onOpen;
@@ -5729,7 +5796,10 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onM
           '<div style="display:flex;gap:6px;margin-top:6px"><button data-open="' + i + '" style="min-height:34px;padding:0 10px;border-radius:17px;border:0;background:' + color + ';color:#fff;font-weight:900;font-family:inherit">看站點 ›</button>' +
           '<a href="' + nav + '" target="_blank" rel="noreferrer" style="display:flex;align-items:center;min-height:34px;padding:0 10px;border-radius:17px;border:1px solid #ccc;text-decoration:none;color:#1767B3;font-weight:700">導航 ↗</a></div>');
     });
-    if (pts.length > 1) L.polyline(pts, { color, weight: 4, opacity: 0.75, dashArray: "6 6" }).addTo(map);
+    let alive = true;
+    const legs = buildRoadLegs(spots, start);
+    legs.forEach((l) => { if (l.gas) { pts.push([l.b.lat, l.b.lon]); L.marker([l.b.lat, l.b.lon], { icon: L.divIcon({ className: "", html: '<div style="width:22px;height:22px;border-radius:11px;background:#fff;border:2px solid #D93025;font:13px/18px sans-serif;text-align:center">⛽</div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map).bindTooltip("⛽ " + hotEsc(l.b.name || "加油站")); } });
+    drawRoadLegs(map, legs, color, () => alive);
     map.on("popupopen", (e) => {
       const b = e.popup.getElement() && e.popup.getElement().querySelector("button[data-open]");
       if (b) b.onclick = () => openRef.current(+b.dataset.open);
@@ -5741,7 +5811,7 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onM
     let lastW = el.current.clientWidth, lastH = el.current.clientHeight;
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { const w = el.current && el.current.clientWidth, h = el.current && el.current.clientHeight; if (!w || (w === lastW && h === lastH)) return; lastW = w; lastH = h; map.invalidateSize(); fit(); }) : null;
     if (ro) ro.observe(el.current);
-    return () => { if (ro) ro.disconnect(); mk.current = {}; mapR.current = null; map.remove(); };
+    return () => { alive = false; if (ro) ro.disconnect(); mk.current = {}; mapR.current = null; map.remove(); };
   }, [sig, color]);
   // 清單滑過／點選某站 → 地圖上那一站顯示名稱
   useEffect(() => {

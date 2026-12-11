@@ -5833,7 +5833,10 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onM
     mapR.current = map;
     setTimeout(() => map.invalidateSize(), 50);
     let lastW = el.current.clientWidth, lastH = el.current.clientHeight;
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { const w = el.current && el.current.clientWidth, h = el.current && el.current.clientHeight; if (!w || (w === lastW && h === lastH)) return; lastW = w; lastH = h; map.invalidateSize(); fit(); }) : null;
+    // 使用者自己縮放／拖過地圖後，改變寬度（拖中線）時只重算大小、不跳回全覽
+    let touched = false; const mark = () => { touched = true; };
+    ["wheel", "mousedown", "touchstart"].forEach((ev) => el.current.addEventListener(ev, mark, { passive: true }));
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { const w = el.current && el.current.clientWidth, h = el.current && el.current.clientHeight; if (!w || (w === lastW && h === lastH)) return; lastW = w; lastH = h; map.invalidateSize(); if (!touched) fit(); }) : null;
     if (ro) ro.observe(el.current);
     return () => { alive = false; if (ro) ro.disconnect(); mk.current = {}; mapR.current = null; map.remove(); };
   }, [sig, color]);
@@ -5925,6 +5928,20 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
   const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(min-width: 900px)").matches);
   useEffect(() => { if (!window.matchMedia) return; const mq = window.matchMedia("(min-width: 900px)"); const f = () => setWide(mq.matches); f(); mq.addEventListener ? mq.addEventListener("change", f) : mq.addListener(f); return () => { mq.removeEventListener ? mq.removeEventListener("change", f) : mq.removeListener(f); }; }, []);
   const [focus, setFocus] = useState(null);
+  // 筆電：拖曳中線調整「清單｜地圖」寬度（清單 22%～70%），記在這台裝置
+  const splitRef = useRef(null);
+  const [splitPct, setSplitPct] = useState(() => { const v = parseFloat(hotLS("daySplit", 46.5)); return v >= 22 && v <= 70 ? v : 46.5; });
+  const setSplit = (v) => { const c = Math.min(70, Math.max(22, v)); setSplitPct(c); try { localStorage.setItem("daySplit", JSON.stringify(c)); } catch (e) {} };
+  const [dragging, setDragging] = useState(false);
+  const splitDown = (e) => {
+    const box = splitRef.current && splitRef.current.getBoundingClientRect(); if (!box) return;
+    e.preventDefault(); setDragging(true);
+    const inner = box.width - 32 - 20; // 扣掉左右 padding 與中線寬度
+    const move = (ev) => setSplit(((ev.clientX - box.left - 16 - 10) / inner) * 100);
+    const up = () => { setDragging(false); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); document.body.style.cursor = ""; document.body.style.userSelect = ""; };
+    document.body.style.cursor = "col-resize"; document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
   const dayMapEl = (h) => {
     const prevDay = dayIdx > 0 ? tripData[dayIdx - 1].spots : null;
     const start = prevDay && prevDay.length ? prevDay[prevDay.length - 1] : null;
@@ -6051,7 +6068,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
           <button onClick={() => { haptic(); setOrganizing(false); }} style={{ minHeight: 36, padding: "0 14px", borderRadius: 18, border: 0, background: "#5A4300", color: "#fff", fontFamily: "inherit", fontWeight: 900 }}>完成</button>
         </div>
       )}
-      <div style={wide ? { display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.15fr)", gap: 20, padding: "14px 16px 0", alignItems: "start" } : { padding: "14px 16px 0" }}>
+      <div ref={splitRef} style={wide ? { display: "grid", gridTemplateColumns: `minmax(0,${splitPct}fr) 20px minmax(0,${100 - splitPct}fr)`, padding: "14px 16px 0", alignItems: "start" } : { padding: "14px 16px 0" }}>
       <div style={{ minWidth: 0 }}>
         {!organizing && (
           <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
@@ -6217,6 +6234,12 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
           時間依「出發時間＋各站停留＋車程」推算；點標題的出發時間可改。按「出發往下一站」或 GPS 進入站點 300 m 內，我的位置就前進一站。各站停留、門票在站點頁可改。
         </div>
       </div>
+      {wide && (
+        <div role="separator" aria-orientation="vertical" aria-label="拖曳調整清單與地圖寬度" title="拖曳調整寬度・雙擊還原" onPointerDown={splitDown} onDoubleClick={() => setSplit(46.5)}
+          style={{ position: "sticky", top: 72, height: "calc(100dvh - 160px)", cursor: "col-resize", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "none", userSelect: "none" }}>
+          <div style={{ width: 6, height: 56, borderRadius: 3, background: dragging ? color : "#C9C2B6", boxShadow: "0 0 0 3px rgba(255,255,255,.7)" }} />
+        </div>
+      )}
       {wide && <aside style={{ position: "sticky", top: 72, minWidth: 0 }}>{dayMapEl("calc(100dvh - 160px)")}</aside>}
       </div>
       {organize && !(st.phase === "done" || (st.phase === "trip" && dayIdx < st.dayIdx)) && (

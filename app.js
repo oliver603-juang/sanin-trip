@@ -1908,7 +1908,7 @@ const SnowRiskMap = () => {
   useEffect(() => {
     if (!window.L || !mapEl.current || mapRef.current) return;
     const L = window.L;
-    const map = L.map(mapEl.current, { scrollWheelZoom: false });
+    const map = L.map(mapEl.current, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90 });
     mapRef.current = map;
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "© OpenStreetMap",
@@ -4741,7 +4741,7 @@ const RouteFindMap = ({ spots, cur, color, items, active, setActive }) => {
   const setActiveRef = useRef(setActive); setActiveRef.current = setActive;
   useEffect(() => {
     if (!el.current || typeof L === "undefined") return;
-    const map = L.map(el.current, { scrollWheelZoom: false });
+    const map = L.map(el.current, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90 });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
     mapRef.current = map;
     layers.current = { route: L.layerGroup().addTo(map), res: L.layerGroup().addTo(map), hi: L.layerGroup().addTo(map), markers: {} };
@@ -4798,7 +4798,7 @@ const HotMap = ({ spot, items, radius }) => {
   const el = useRef(null);
   useEffect(() => {
     if (!el.current || typeof L === "undefined") return;
-    const map = L.map(el.current, { scrollWheelZoom: false });
+    const map = L.map(el.current, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90 });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
     const c = L.circle([spot.lat, spot.lon], { radius: radius * 1000, color: METRO.ink, weight: 1, fillOpacity: 0.04 }).addTo(map);
     L.marker([spot.lat, spot.lon], { icon: L.divIcon({ className: "", html: '<div style="font-size:26px;line-height:26px">📍</div>', iconSize: [26, 26], iconAnchor: [13, 24] }) })
@@ -5795,7 +5795,7 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onM
   const sig = spots.map((x) => x.id + (x.time || "")).join(",") + "|" + cur + "|" + doneUpTo;
   useEffect(() => {
     if (!el.current || typeof L === "undefined") return;
-    const map = L.map(el.current, { scrollWheelZoom: false });
+    const map = L.map(el.current, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90 });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
     const pts = [];
     if (start && typeof start.lat === "number") {

@@ -91,7 +91,7 @@ window.RAW_KML_DATA = [
   {
     dayId: "day5", date: "1/29 (五)", title: "岡山與倉敷", themeColor: "bg-[#D4B5D9]",
     spots: [
-      { sid: "sp045", name: "倉敷科學中心", lat: 34.5355413, lon: 133.7690868, desc: "Life Park Kurashiki Science Center", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
+      { sid: "sp045", name: "倉敷科學中心", lat: 34.5355413, lon: 133.7690868, desc: "Life Park Kurashiki Science Center（ライフパーク倉敷科学センター，倉敷市福田町古新田940）\n🅿️ ライフパーク倉敷 共用停車場：免費、約 400～430 台（含臨時停車場約 446 台），戶外露天平面停車場，8 人座可停。建議停科學館建築東側、靠大馬路的那一區平面停車場，走到入口最近（約 1～2 分）。\n⏰ 9:00–17:15（16:45 最後入館），週一休館（遇假日改隔天），1/29 週五有開。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp046", name: "岡山市水道紀念館", lat: 34.6894335, lon: 133.935556, desc: "Okayama City Waterworks Bureau tap Memorial", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp047", name: "岡電博物館+水戶岡銳治設計", lat: 34.6559577, lon: 133.9432049, desc: "", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },
       { sid: "sp048", name: "HANDS手創館 岡山店", lat: 34.6622566, lon: 133.917743, desc: "優勢： 永旺夢樂城不僅超大、超好逛，4 樓的 HANDS 文具區非常龐大。如果這天行程有到岡山車站周邊，這裡絕對是找高級文具（三菱、百樂等各大品牌）的聖地。", mapCode: "", driveTime: "", ticket: { adult: 0, child: 0 } },

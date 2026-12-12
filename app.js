@@ -4040,6 +4040,52 @@ const ssScore = (tokens, spot, w) => {
   });
   return tot ? got / tot : 0;
 };
+// 查站名找不到 → 直接加入行程：算出每天「繞路最少」的插入位置，列前 3 名
+const AddFromSearch = ({ geo, all, organize, close, go }) => {
+  const [stay, setStay] = useState("40 min");
+  const km = (a, b) => parseFloat(getDistanceFromLatLonInKm(a.lat, a.lon, b.lat, b.lon)) * 1.3;
+  const opts = [];
+  window.RAW_KML_DATA.forEach((d, di) => {
+    const act = all.filter((x) => x.di === di && !x.skipped && typeof x.lat === "number");
+    let best = null;
+    for (let i = 0; i < act.length - 1; i++) {
+      const a = act[i], b = act[i + 1];
+      if (isHotel(a.name) || /萬翠樓|還車|機場|接泊/.test(a.name) || /^接泊到/.test(b.name)) continue; // 不插在住宿／還車之後（入住後步行請用整理模式）
+      const add = km(a, geo) + km(geo, b) - km(a, b);
+      if (!best || add < best.add) best = { di, a, b, add };
+    }
+    if (best) opts.push({ ...best, min: Math.max(1, Math.round((best.add / 40) * 60)) });
+  });
+  opts.sort((x, y) => x.add - y.add);
+  const add = (o) => {
+    if (!organize || !organize.insertSpotAt) return;
+    const sid = "c" + Date.now();
+    organize.insertSpotAt(window.RAW_KML_DATA[o.di].dayId, { sid, name: "⭐ " + geo.name, lat: geo.lat, lon: geo.lon, desc: geo.addr || "", defaultStay: stay, mapCode: "", ticket: { adult: 0, child: 0 } }, o.a.sid);
+    haptic(20);
+    if (window.__metroToast) window.__metroToast(`已加入 Day ${o.di + 1}：插在「${metroShort(o.a.name)}」之後`);
+    close(); setTimeout(() => go({ level: "day", day: o.di }), 30);
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ fontSize: 13, color: METRO.sub }}>這家店 150 m 內沒有任何行程站：還沒排進行程。</div>
+      <div style={{ fontSize: 12, fontWeight: 900, color: METRO.ink }}>➕ 加入行程：繞路最少的位置</div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: METRO.sub }}>停留
+        {["20 min", "40 min", "1 hr"].map((o) => <button key={o} onClick={() => setStay(o)} style={{ minHeight: 32, padding: "0 10px", borderRadius: 16, border: `1.5px solid ${o === stay ? METRO.ink : METRO.line}`, background: o === stay ? METRO.ink : "#fff", color: o === stay ? "#fff" : METRO.ink, fontWeight: 800, fontSize: 12, fontFamily: "inherit" }}>{o.replace(" min", " 分").replace(" hr", " 小時")}</button>)}
+      </div>
+      {opts.slice(0, 3).map((o, k) => (
+        <button key={o.di} onClick={() => add(o)} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left", border: `1.5px solid ${k === 0 ? METRO.colors[o.di] : METRO.line}`, background: "#fff", borderRadius: 12, padding: "10px 12px", fontFamily: "inherit", cursor: "pointer" }}>
+          <span style={{ flex: "0 0 auto", minWidth: 54, height: 26, borderRadius: 13, background: METRO.colors[o.di], color: METRO.onColor[o.di], fontSize: 12, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>Day {o.di + 1}</span>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: METRO.ink, lineHeight: "18px" }}>
+            插在 {o.a.n} {metroShort(o.a.name)} → ★ → {o.b.n} {metroShort(o.b.name)}
+            <span style={{ display: "block", color: METRO.sub }}>繞路約 +{o.min} 分（直線估算）{k === 0 ? "・最順路" : ""}</span>
+          </span>
+          <span style={{ fontWeight: 900, color: METRO.colors[o.di], whiteSpace: "nowrap" }}>加入 ›</span>
+        </button>
+      ))}
+      <div style={{ fontSize: 11, color: METRO.sub }}>加入後會跳到那一天；要換位置可長按任一站進入整理模式調整。</div>
+    </div>
+  );
+};
 const SpotSearchSheet = ({ tripData, organize, go, close }) => {
   const [q, setQ] = useState("");
   const [geo, setGeo] = useState(null); // { name, lat, lon } 由 Google 找到的位置
@@ -4120,7 +4166,7 @@ const SpotSearchSheet = ({ tripData, organize, go, close }) => {
             <>
               <div style={{ fontSize: 12, color: METRO.ink }}>Google：<b>{geo.name}</b>{geo.addr ? "（" + geo.addr.replace(/^日本、?〒?\d{3}-?\d{4}\s*/, "") + "）" : ""}</div>
               {geoHits.length ? geoHits.map(({ x, d }) => <Row key={"g" + x.di + ":" + x.sid} x={x} extra={d <= 10 ? "同一地點" : `相距 ${d} m`} />)
-                : <div style={{ fontSize: 13, color: METRO.sub }}>這家店 150 m 內沒有任何行程站：還沒排進行程。</div>}
+                : <AddFromSearch geo={geo} all={all} organize={organize} close={close} go={go} />}
             </>
           )}
         </div>

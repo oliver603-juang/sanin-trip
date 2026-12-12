@@ -396,7 +396,7 @@ const ApiKeyModal = ({ isOpen, onClose }) => {
 const RECEIPT_BRANDS = [
   ["BOOKOFF", "ブックオフ", "BOOK OFF"], ["HARDOFF", "ハードオフ", "HARD OFF"], ["HOBBYOFF", "ホビーオフ", "HOBBY OFF"], ["OFFHOUSE", "オフハウス", "OFF HOUSE"],
   ["AEON", "イオン", "永旺"], ["2NDSTREET", "セカンドストリート", "セカスト", "2ND STREET"], ["TREASUREFACTORY", "トレジャーファクトリー", "トレファク", "TREASURE FACTORY"],
-  ["MAXVALU", "マックスバリュ"], ["YOUME", "ゆめタウン"], ["BICCAMERA", "ビックカメラ", "BIC CAMERA"], ["LAMU", "ラ・ムー", "ラムー"], ["THEBIG", "ザ・ビッグ", "THE BIG"],
+  ["MAXVALU", "マックスバリュ"], ["YOUME", "ゆめタウン"], ["BICCAMERA", "ビックカメラ", "BIC CAMERA"], ["YAMADA", "ヤマダデンキ", "ヤマダ電機", "YAMADA DENKI"], ["EDION", "エディオン"], ["JOSHIN", "ジョーシン", "上新電機"], ["KSDENKI", "ケーズデンキ", "K'S DENKI"], ["YODOBASHI", "ヨドバシ"], ["LAMU", "ラ・ムー", "ラムー"], ["THEBIG", "ザ・ビッグ", "THE BIG"],
   ["お宝市番館", "OTAKARAICHIBANKAN", "OTAKARA ICHIBANKAN"], ["マンガ倉庫", "MANGASOKO", "MANGA SOKO"], ["めんたいパーク", "明太子", "かねふく"], ["御宝発見", "お宝発見"],
   ["NAGASAWA", "ナガサワ"], ["LOFT", "ロフト"], ["HANDS", "ハンズ"], ["ドーミーイン", "多美迎", "DORMY"], ["APA", "アパホテル"], ["ENEOS", "エネオス"],
 ];
@@ -4001,7 +4001,7 @@ const SS_MAP = (() => { const m = {}; SS_CHARS.split(" ").forEach((g) => { const
 const SS_SYN = [
   ["hardoff", "ハードオフ"], ["offhouse", "オフハウス"], ["hobbyoff", "ホビーオフ"], ["bookoff", "ブックオフ", "book off"],
   ["2ndstreet", "セカンドストリート", "セカスト", "secondstreet"], ["treasurefactory", "トレジャーファクトリー", "トレファク", "treasure"],
-  ["aeon", "イオン", "永旺"], ["maxvalu", "マックスバリュ"], ["biccamera", "ビックカメラ", "bic"], ["loft", "ロフト"], ["hands", "ハンズ", "手創館", "東急ハンズ"],
+  ["aeon", "イオン", "永旺"], ["maxvalu", "マックスバリュ"], ["biccamera", "ビックカメラ", "bic"], ["yamada", "ヤマダデンキ", "ヤマダ電機", "山田電機"], ["edion", "エディオン"], ["joshin", "ジョーシン", "上新電機"], ["ksdenki", "ケーズデンキ"], ["yodobashi", "ヨドバシ"], ["denki", "家電", "電器行", "家電量販店"], ["loft", "ロフト"], ["hands", "ハンズ", "手創館", "東急ハンズ"],
   ["daiso", "ダイソー", "大創"], ["otakara", "お宝市番館", "お宝", "御宝", "おたから"], ["mangasoko", "マンガ倉庫", "漫畫倉庫"], ["junkudo", "ジュンク堂", "淳久堂"],
   ["nagasawa", "ナガサワ", "長澤"], ["fujishokai", "富士商会", "富士商會"], ["richmond", "リッチモンド", "里士滿"], ["apa", "アパ"], ["dormyinn", "ドーミーイン", "多美迎"],
   ["royalart", "ロイヤルアート", "皇家藝術"], ["orix", "オリックス", "歐力士"], ["times", "タイムズ"], ["parking", "駐車場", "停車場", "パーキング", "パーク"],
@@ -4789,6 +4789,7 @@ const TREASURE = [
   { k: "vintage", icon: "👕", label: "古著", q: "古着屋" },
   { k: "reuse", icon: "♻️", label: "二手", q: "リサイクルショップ 中古" },
   { k: "toy", icon: "🧸", label: "玩具・卡牌", q: "おもちゃ トレカ ホビー 店" },
+  { k: "electronics", icon: "🔌", label: "電器行", q: "家電量販店" }, // Bic Camera、Yamada、EDION、Joshin、K's、Yodobashi…
 ];
 // 沿路找：給小學生的景點分類（Places Text Search）
 const KIDS_CATS = [

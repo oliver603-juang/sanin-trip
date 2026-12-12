@@ -5793,6 +5793,38 @@ const drawRoadLegs = (group, legs, color, alive) => {
     });
   });
 };
+// 🗺️ 點地圖任一處（例如底圖上的店家圖示）→ 查附近店家，彈出 Google 評分與連結
+// 底圖是 OpenStreetMap 的圖片，圖上的店家圖示只是圖案、點不到；改成用點的位置去問 Google Places（有金鑰時）
+const POI_MEM = {};
+const mapPoiClick = (map, e) => {
+  const { lat, lng } = e.latlng;
+  const gm = "https://www.google.com/maps/search/?api=1&query=" + lat.toFixed(6) + "," + lng.toFixed(6);
+  const foot = '<a href="' + gm + '" target="_blank" rel="noreferrer" style="display:inline-block;margin-top:6px;font-weight:700;color:#1767B3">在 Google 地圖看這個位置 ↗</a>';
+  const pop = L.popup({ maxWidth: 280 }).setLatLng(e.latlng).setContent('<div style="font-size:12px;color:#6F695F">查詢附近店家…</div>').openOn(map);
+  const key = hotLS("gPlacesKey", "");
+  if (!key) { pop.setContent('<div style="font-size:12px;line-height:18px">底圖上的店家圖示點不到資料。<br>在「⭐ 附近熱點」存 Google 金鑰後，點這裡就會列出店名和評分。</div>' + foot); return; }
+  const ck = lat.toFixed(4) + "," + lng.toFixed(4);
+  const show = (list) => {
+    if (!list.length) { pop.setContent('<div style="font-size:12px">這附近 60 m 內沒有找到店家。</div>' + foot); return; }
+    pop.setContent(list.map((x) => '<div style="padding:5px 0;border-bottom:1px solid #eee"><a href="' + hotEsc(x.url) + '" target="_blank" rel="noreferrer" style="font-weight:900;color:#1767B3;text-decoration:none">' + hotEsc(x.name) + ' ↗</a>' +
+      '<div style="font-size:11px;color:#6F695F">' + (x.rating ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + "）・" : "") + hotEsc(x.type || "") + (x.d != null ? "・" + x.d + " m" : "") + "</div></div>").join("") + foot);
+  };
+  if (POI_MEM[ck]) { show(POI_MEM[ck]); return; }
+  if (hotUsage() >= 1000 && !window.confirm("本月已查 " + hotUsage() + " 次，超過 Google 免費額度（1,000 次）後會開始計費。還要查嗎？")) { pop.remove(); return; }
+  fetch("https://places.googleapis.com/v1/places:searchNearby", { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.displayName,places.rating,places.userRatingCount,places.location,places.primaryTypeDisplayName,places.googleMapsUri" },
+    body: JSON.stringify({ maxResultCount: 6, rankPreference: "DISTANCE", languageCode: "zh-TW", locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: 60 } } }) })
+    .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+    .then(({ ok, j }) => {
+      hotAddUsage();
+      if (!ok) { pop.setContent('<div style="font-size:12px">查詢失敗：' + hotEsc(((j.error && j.error.message) || "").slice(0, 90)) + "</div>" + foot); return; }
+      const list = (j.places || []).map((pl) => ({ name: (pl.displayName && pl.displayName.text) || "", rating: pl.rating || 0, n: pl.userRatingCount || 0,
+        type: pl.primaryTypeDisplayName && pl.primaryTypeDisplayName.text, url: pl.googleMapsUri || gm,
+        d: pl.location ? Math.round(parseFloat(getDistanceFromLatLonInKm(lat, lng, pl.location.latitude, pl.location.longitude)) * 1000) : null })).filter((x) => x.name);
+      POI_MEM[ck] = list; show(list);
+    })
+    .catch(() => pop.setContent('<div style="font-size:12px">離線或查詢失敗。</div>' + foot));
+};
 const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onMarker }) => {
   const el = useRef(null);
   const openRef = useRef(onOpen); openRef.current = onOpen;
@@ -5831,6 +5863,7 @@ const DayMap = ({ spots, start, color, cur, doneUpTo, onOpen, height, focus, onM
     const legs = buildRoadLegs(spots, start);
     legs.forEach((l) => { if (l.gas) { pts.push([l.b.lat, l.b.lon]); L.marker([l.b.lat, l.b.lon], { icon: L.divIcon({ className: "", html: '<div style="width:22px;height:22px;border-radius:11px;background:#fff;border:2px solid #D93025;font:13px/18px sans-serif;text-align:center">⛽</div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map).bindTooltip("⛽ " + hotEsc(l.b.name || "加油站")); } });
     drawRoadLegs(map, legs, color, () => alive);
+    map.on("click", (e) => mapPoiClick(map, e));
     map.on("popupopen", (e) => {
       const b = e.popup.getElement() && e.popup.getElement().querySelector("button[data-open]");
       if (b) b.onclick = () => openRef.current(+b.dataset.open);

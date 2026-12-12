@@ -6270,6 +6270,39 @@ const StopRow = ({ time, timeColor, lineTop, lineBottom, dot, children, onClick,
 // 🧭 車頭方向助手：輸入儀表板羅盤讀數 → 算出目標在左／右／前／後幾度
 // 出發方位提示：配合儀表板實體羅盤，不用輸入。日本靠左行駛，左轉最順，所以只寫左轉口訣。
 // 顯示時機：還沒按「出發」，或按出發後 5 分鐘內（之後 GPS 已接手，提示收起）
+// 🗣️ 給店員看：config 的 window.STAFF_PHRASES 依站名比對，點一句就全螢幕放大日文
+const StaffPhrases = ({ s }) => {
+  const [big, setBig] = useState(null);
+  const sets = (window.STAFF_PHRASES || []).filter((p) => { try { return new RegExp(p.match).test(s.name); } catch (e) { return false; } });
+  if (!sets.length) return null;
+  return (
+    <>
+      {sets.map((set, si) => (
+        <SectionCard key={si} color="#1767B3" title={"🗣️ " + (set.title || "給店員看")} right="點一句放大">
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {set.items.map((it, i) => (
+              <button key={i} onClick={() => { haptic(); setBig(it); }} style={{ textAlign: "left", border: "1.5px solid #CFE0F3", background: "#F4F8FD", borderRadius: 12, padding: "10px 12px", fontFamily: "inherit", cursor: "pointer" }}>
+                {it.label && <div style={{ fontSize: 11, fontWeight: 900, color: "#1767B3", marginBottom: 3 }}>{it.label}</div>}
+                <div lang="ja" style={{ fontSize: 15, fontWeight: 800, color: "#1C1B19", lineHeight: "23px" }}>{it.ja}</div>
+                <div style={{ fontSize: 12, color: "#6F695F", marginTop: 3, lineHeight: "18px" }}>{it.zh}</div>
+              </button>
+            ))}
+          </div>
+        </SectionCard>
+      ))}
+      {big && (
+        <div role="dialog" aria-label="給店員看" onClick={() => setBig(null)} style={{ position: "fixed", inset: 0, zIndex: 9999, background: "#fff", display: "flex", flexDirection: "column", padding: "max(20px, env(safe-area-inset-top)) 22px 22px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+            <span style={{ fontSize: 13, fontWeight: 900, color: "#1767B3" }}>すみません、こちらをご覧ください 🙏</span>
+            <button onClick={() => setBig(null)} style={{ minHeight: 40, padding: "0 16px", borderRadius: 20, border: "1.5px solid #ccc", background: "#fff", fontWeight: 900, fontFamily: "inherit" }}>關閉 ✕</button>
+          </div>
+          <div lang="ja" style={{ flex: 1, display: "flex", alignItems: "center", fontSize: "clamp(26px, 7.2vw, 48px)", fontWeight: 900, lineHeight: 1.5, color: "#1C1B19", wordBreak: "break-word" }}>{big.ja}</div>
+          <div style={{ fontSize: 14, color: "#6F695F", lineHeight: "21px", borderTop: "1px solid #eee", paddingTop: 10 }}>中文：{big.zh}</div>
+        </div>
+      )}
+    </>
+  );
+};
 const StationPage = ({
   tripData, st, dayIdx, spotIdx, go, back, shoppingList, toggleBought, depart,
   openExpenseModal, openChainFinder, showToast, winterRoutes, sim, launchGemini: launchGeminiPrice, edit, openKeyModal, removeCustomSpot, runIntelAll, openRadar,
@@ -6417,6 +6450,7 @@ const StationPage = ({
         <SectionCard color="#13804A" title="觀光提醒">
           <div style={{ fontSize: 13, lineHeight: "21px", whiteSpace: "pre-wrap" }}>{s.desc ? s.desc.replace(/\s*｜\s*/g, "\n") : "這站沒有備註。"}</div>
         </SectionCard>
+        <StaffPhrases s={s} />
         <IntelCard s={s} day={day} arr={s.time} dep={minutesToTimeStr(depMin)} mode={(edit && edit.transportModes[s.id]) || "car"} next={next} edit={edit} dayIdx={dayIdx} nSpots={spots.length} runAll={runIntelAll} openKeyModal={openKeyModal} showToast={showToast} />
 
         <SectionCard color="#E89B00" title="購物提醒" right={matches.length ? "這站可能買得到" : `清單還有 ${unbought.length} 項`}>

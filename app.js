@@ -4809,6 +4809,20 @@ const encodePolyline = (pts) => {
 };
 const alongCache = new Map();
 // 加一站 › 沿今天路線找（熱門景點／挖寶店家）：一次查詢＝1 次 Places 額度
+// ✅ 搜尋結果是否已在行程：80 m 內有行程站（同一棟樓也算），或 1.5 km 內有同名的站
+const findInPlan = (p) => {
+  if (!p || typeof p.lat !== "number" || !window.__planAll) return null;
+  let best = null;
+  const tok = ssTokens(p.name || "");
+  window.__planAll().forEach((x) => {
+    if (typeof x.lat !== "number") return;
+    const d = parseFloat(getDistanceFromLatLonInKm(p.lat, p.lon, x.lat, x.lon)) * 1000;
+    const nameOk = tok.length && d <= 1500 && ssScore(tok, x) >= 0.99;
+    if (d <= 80 || nameOk) { const r = (x.skipped ? 1e6 : 0) + d; if (!best || r < best.r) best = { ...x, d: Math.round(d), r }; }
+  });
+  return best;
+};
+const planTag = (h) => h ? (h.skipped ? `↩︎ 已略過：Day ${h.di + 1} ${metroShort(h.name)}（可到那天最底下還原）` : `✅ 已在行程：Day ${h.di + 1} 第 ${h.n} 站 ${metroShort(h.name)}${h.d > 80 ? "" : h.d > 15 ? `（同一地點，相距 ${h.d} m）` : ""}`) : "";
 const RouteFinder = ({ spots, cur, color, onPick }) => {
   const key = hotLS("gPlacesKey", "");
   const [mode, setMode] = useState(() => hotLS("alongMode", "sight"));
@@ -4870,7 +4884,7 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
     })();
     return () => { dead = true; };
   }, [key, ck]);
-  const shown = (list || []).filter((x) => x.min <= maxMin && x.rating >= minR && x.n >= minN).sort((a, b) => a.min - b.min || b.n - a.n);
+  const shown = (list || []).filter((x) => x.min <= maxMin && x.rating >= minR && x.n >= minN).sort((a, b) => a.min - b.min || b.n - a.n).map((x) => ({ ...x, inPlan: findInPlan(x) }));
   const sel = { minHeight: 36, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 13, padding: "0 4px", background: "#fff", color: METRO.ink };
   const tab = (on) => ({ flex: 1, minHeight: 40, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 });
   const chip = (on) => ({ minHeight: 36, padding: "0 10px", borderRadius: 18, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700 });
@@ -4912,9 +4926,10 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
             <a onClick={(e) => e.stopPropagation()} href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" style={{ fontSize: 14, fontWeight: 900, color: METRO.ink, textDecoration: "none" }}>{x.name} ↗</a>
             <span style={{ fontSize: 12 }}>{x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + "）" : "尚無評分"}・{x.type || "地點"}</span>
+            {x.inPlan && <span style={{ fontSize: 11, fontWeight: 900, color: x.inPlan.skipped ? "#8A5A00" : "#13804A", background: x.inPlan.skipped ? "#FFF6E3" : "#E6F4EA", borderRadius: 8, padding: "2px 6px", alignSelf: "flex-start" }}>{planTag(x.inPlan)}</span>}
             <span style={{ fontSize: 11, color: x.min <= 10 ? "#0B5E36" : "#8A5A00", fontWeight: 700 }}>繞路約 +{x.min} 分・插在{circ(numOf(x.after))}{x.after ? metroShort(x.after.name) : ""}之後{x.before ? <>，{circ(numOf(x.before))}{metroShort(x.before.name)} 之前</> : ""}</span>
           </div>
-          <button onClick={(e) => { e.stopPropagation(); haptic(); onPick(x); }} style={{ minHeight: 40, padding: "0 12px", borderRadius: 20, border: 0, background: color, color: "#fff", fontFamily: "inherit", fontSize: 13, fontWeight: 900, flexShrink: 0 }}>＋ 選這個</button>
+          <button onClick={(e) => { e.stopPropagation(); haptic(); if (x.inPlan && !x.inPlan.skipped && !window.confirm(planTag(x.inPlan) + "\n還要再加一次嗎？")) return; onPick(x); }} style={{ minHeight: 40, padding: "0 12px", borderRadius: 20, border: 0, opacity: x.inPlan && !x.inPlan.skipped ? 0.45 : 1, background: color, color: "#fff", fontFamily: "inherit", fontSize: 13, fontWeight: 900, flexShrink: 0 }}>{x.inPlan && !x.inPlan.skipped ? "已排入" : "＋ 選這個"}</button>
         </div>
       ))}
       </div>
@@ -4959,7 +4974,7 @@ const RouteFindMap = ({ spots, cur, color, items, active, setActive }) => {
     const g = layers.current.res; g.clearLayers(); layers.current.markers = {};
     const pts = spots.filter((x) => typeof x.lat === "number").map((x) => [x.lat, x.lon]);
     items.forEach((x, i) => {
-      const m = L.marker([x.lat, x.lon], { icon: pin("#E8710A", String.fromCharCode(65 + (i % 26)), 26), zIndexOffset: 800 }).addTo(g);
+      const m = L.marker([x.lat, x.lon], { icon: pin(x.inPlan && !x.inPlan.skipped ? "#8C8578" : "#E8710A", (x.inPlan && !x.inPlan.skipped ? "✓" : "") + String.fromCharCode(65 + (i % 26)), 26), zIndexOffset: x.inPlan ? 600 : 800 }).addTo(g);
       m.bindTooltip(String.fromCharCode(65 + (i % 26)) + ". " + hotEsc(x.name) + "（+" + x.min + " 分）", { direction: "top" });
       m.on("click", () => setActiveRef.current(x.id));
       layers.current.markers[x.id] = m;
@@ -5067,7 +5082,7 @@ const HotspotSheet = ({ spot, close }) => {
     run(HOT_TYPES);
     return () => { dead = true; };
   }, [key, ck]);
-  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN).sort((a, b) => (mode === "sight" ? b.n - a.n : a.km - b.km));
+  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN).sort((a, b) => (mode === "sight" ? b.n - a.n : a.km - b.km)).map((x) => ({ ...x, inPlan: findInPlan(x) }));
   const sel = { minHeight: 40, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 14, padding: "0 6px", background: "#fff", color: METRO.ink };
   const tab = (on) => ({ flex: 1, minHeight: 44, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 14, fontWeight: 900 });
   const chip = (on) => ({ minHeight: 40, padding: "0 12px", borderRadius: 20, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 700 });
@@ -5112,6 +5127,7 @@ const HotspotSheet = ({ spot, close }) => {
             <a key={x.id} href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" onClick={() => haptic()}
               style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px", borderRadius: 14, border: `2px solid ${METRO.line}`, textDecoration: "none", color: METRO.ink }}>
               <span style={{ fontSize: 16, fontWeight: 900 }}>{i + 1}. {x.name}</span>
+              {x.inPlan && <span style={{ fontSize: 12, fontWeight: 900, color: x.inPlan.skipped ? "#8A5A00" : "#13804A", background: x.inPlan.skipped ? "#FFF6E3" : "#E6F4EA", borderRadius: 8, padding: "2px 6px", alignSelf: "flex-start" }}>{planTag(x.inPlan)}</span>}
               <span style={{ fontSize: 13 }}>{x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + " 則評論）" : "尚無評分"}・{x.type || "店家"}・{x.km.toFixed(1)} km</span>
               <span style={{ fontSize: 12, color: METRO.sub }}>點一下用 Google 地圖打開 ↗</span>
             </a>
@@ -7463,6 +7479,7 @@ function App() {
     return out.map((x) => (skipMap[x.sid] ? { ...x, skipped: true } : x));
   };
   const mergeCustom = (day) => composeDay(day).filter((x) => !x.skipped);
+  window.__planAll = () => window.RAW_KML_DATA.flatMap((d, di) => { let n = 0; return composeDay(d).map((x) => ({ ...x, di, n: x.skipped ? null : ++n })); });
   const setDayOrder = (dayId, sids) => setOrderMap((p) => ({ ...p, [dayId]: sids }));
   const toggleSkip = (sid) => setSkipMap((p) => { const n = { ...p }; if (n[sid]) delete n[sid]; else n[sid] = true; return n; });
   // 拖曳：把 sid 移到 beforeSid 之前（beforeSid 為 null＝移到最後一個可移動位置，即飯店之前）

@@ -3851,6 +3851,7 @@ const MetroTab = ({
 }) => {
   const [radarOpen, setRadarOpen] = useState(false);
   const [radarDay, setRadarDay] = useState(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => { if (radarRequest) { setRadarDay(null); setRadarOpen(true); } }, [radarRequest]);
   const openRadar = (dayIdx) => { setRadarDay(dayIdx); setRadarOpen(true); };
   const [toast, setToast] = useState(null);
@@ -3965,10 +3966,10 @@ const MetroTab = ({
         </div>
       )}
       {view.level === "ring" && (
-        <RingHome {...common} planSync={organize && organize.planSync} openExpenseTable={organize && organize.openExpenseTable} gpsOn={gpsOn} gps={gps} enableGps={enableGps} openSettings={openSettings} openKeyModal={openKeyModal} twdJpyRate={twdJpyRate} setTwdJpyRate={setTwdJpyRate} showToast={showToast}
+        <RingHome {...common} openSearch={() => setSearchOpen(true)} planSync={organize && organize.planSync} openExpenseTable={organize && organize.openExpenseTable} gpsOn={gpsOn} gps={gps} enableGps={enableGps} openSettings={openSettings} openKeyModal={openKeyModal} twdJpyRate={twdJpyRate} setTwdJpyRate={setTwdJpyRate} showToast={showToast}
           openSim={() => setSimOpen(true)} shoppingList={shoppingList} />
       )}
-      {view.level === "day" && <DayLine {...common} dayIdx={view.day} openDetail={openDetail} depart={depart} winterRoutes={winterRoutes} organize={organize} openKeyModal={openKeyModal} showToast={showToast} />}
+      {view.level === "day" && <DayLine {...common} openSearch={() => setSearchOpen(true)} dayIdx={view.day} openDetail={openDetail} depart={depart} winterRoutes={winterRoutes} organize={organize} openKeyModal={openKeyModal} showToast={showToast} />}
       {view.level === "station" && (
         <StationPage {...common} dayIdx={view.day} spotIdx={view.spot} shoppingList={shoppingList} toggleBought={toggleBought}
           depart={depart} openExpenseModal={openExpenseModal} openChainFinder={openChainFinder}
@@ -3984,11 +3985,151 @@ const MetroTab = ({
       )}
       {radarOpen && <EventRadar tripData={liveData} initialDay={radarDay} close={() => setRadarOpen(false)} openKeyModal={openKeyModal} showToast={showToast} addCustomSpot={addCustomSpot} organize={organize} addShoppingItem={addShoppingItem} st={st} sim={sim} go={go} />}
       {simOpen && <SimSheet sim={sim} setSim={setSim} close={() => setSimOpen(false)} tripData={tripData} />}
+      {searchOpen && <SpotSearchSheet tripData={liveData} organize={organize} go={go} close={() => setSearchOpen(false)} />}
     </div>
   );
 };
 
 // ---- 試玩模式（出發前就能看旅途中畫面） ----
+// 🔎 查站名：處理「不同名稱／漢字／拼音」
+// 1) 正規化：全形半形、大小寫、去重音（ō→o）、羅馬拼音長音（ou/oo→o）、片假名→平假名、去掉空白與符號
+// 2) 字形對照：繁體／簡體／日文新字體視為同一字（戶戸户、姬姫、鐵鉄铁…）
+// 3) 同義詞：品牌與地名的中、日、英、拼音寫法互通（ハードオフ＝HARD OFF＝硬體；星陵台＝Seiryodai…）
+// 4) 位置：有 Google 金鑰時，查不到也能用 Google 找出那家店的座標，列出 150 m 內的站（同一棟樓、不同名字也找得到）
+const SS_CHARS = "戶戸户 姬姫 鐵鉄铁 驛駅驿 縣県县 區区 國国 會会 學学 廣広广 濱浜滨 澤沢泽 圓円圆 寶宝 樂楽乐 號号 萬万 舊旧 賣売卖 讀読读 藝芸艺 櫻桜樱 龍竜龙 齋斎斋 島嶋岛 邊辺边 體体 臺台 灣湾 館馆 鳥鸟 岡冈 倉仓 陽阳 東东 門门 車车 長长 場场 書书 堂 專専专 屋 玩 具 劇剧 園园 遊游 戲戯戏 機机 電电 價価价 錢銭钱 蓮莲 雲云 雙双 買买 寺 溫温 湯汤 線线 時时 間间 條条 華华 業业 發発发 經経经 歷歴历 劍剣剑 圖図图 鄉郷乡 歲歳岁 處処处 豐豊丰 單単单 戰戦战 黃黄 惠恵 實実实 鹽塩盐 參参 對対对 從従从 壽寿 將将 歸帰归 氣気气 驗験验 觀観观 轉転转 濟済济 齒歯齿 圍囲围 爐炉 燈灯 雞鶏鸡 麵麺面 飯饭 魚鱼 蝦えび 蟹";
+const SS_MAP = (() => { const m = {}; SS_CHARS.split(" ").forEach((g) => { const a = [...g]; a.forEach((c) => { if (/\p{Script=Han}/u.test(c)) m[c] = a[0]; }); }); return m; })();
+const SS_SYN = [
+  ["hardoff", "ハードオフ"], ["offhouse", "オフハウス"], ["hobbyoff", "ホビーオフ"], ["bookoff", "ブックオフ", "book off"],
+  ["2ndstreet", "セカンドストリート", "セカスト", "secondstreet"], ["treasurefactory", "トレジャーファクトリー", "トレファク", "treasure"],
+  ["aeon", "イオン", "永旺"], ["maxvalu", "マックスバリュ"], ["biccamera", "ビックカメラ", "bic"], ["loft", "ロフト"], ["hands", "ハンズ", "手創館", "東急ハンズ"],
+  ["daiso", "ダイソー", "大創"], ["otakara", "お宝市番館", "お宝", "御宝", "おたから"], ["mangasoko", "マンガ倉庫", "漫畫倉庫"], ["junkudo", "ジュンク堂", "淳久堂"],
+  ["nagasawa", "ナガサワ", "長澤"], ["fujishokai", "富士商会", "富士商會"], ["richmond", "リッチモンド", "里士滿"], ["apa", "アパ"], ["dormyinn", "ドーミーイン", "多美迎"],
+  ["royalart", "ロイヤルアート", "皇家藝術"], ["orix", "オリックス", "歐力士"], ["times", "タイムズ"], ["parking", "駐車場", "停車場", "パーキング", "パーク"],
+  ["museum", "博物館", "ミュージアム", "記念館", "紀念館"], ["science", "科学館", "科學館", "科学センター", "科學中心"], ["station", "駅", "車站", "站"],
+  ["kobe", "神戸", "こうべ"], ["sannomiya", "三宮", "三ノ宮", "さんのみや"], ["motomachi", "元町"], ["seiryodai", "星陵台", "せいりょうだい"], ["tarumi", "垂水"],
+  ["himeji", "姫路", "ひめじ"], ["mitachi", "御立", "みたち"], ["okayama", "岡山"], ["kurashiki", "倉敷", "くらしき"], ["tottori", "鳥取", "とっとり"],
+  ["kurayoshi", "倉吉"], ["misasa", "三朝"], ["sanda", "三田"], ["wadayama", "和田山"], ["tsuyama", "津山"], ["taishi", "太子"], ["kakogawa", "加古川"],
+  ["suzurandai", "鈴蘭台", "すずらんだい"], ["rokko", "六甲"], ["arima", "有馬"], ["akashi", "明石"], ["nakasho", "中庄"], ["sasaoki", "笹沖"], ["koyama", "湖山"],
+  ["minami", "南"], ["kita", "北"], ["ekimae", "駅前", "站前"], ["conan", "コナン", "柯南"], ["mentai", "明太子", "めんたい"], ["kani", "かに", "螃蟹", "蟹"],
+  ["sakyu", "砂丘", "沙丘"], ["momotaro", "桃太郎"], ["kurakagaku", "倉敷科学センター"],
+];
+const ssNorm = (t) => {
+  let x = String(t || "").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  x = x.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)); // カ→か
+  x = [...x].map((c) => SS_MAP[c] || c).join("");
+  x = x.replace(/ou/g, "o").replace(/oo/g, "o").replace(/uu/g, "u").replace(/ー/g, "");
+  return x.replace(/[\s　・·\-‐_.,，、。()（）［］\[\]「」『』#＃⭐☆★|｜/／!！?？:：'"’]/g, "");
+};
+const SS_SYN_N = SS_SYN.map((g) => g.map(ssNorm));
+// 把一段文字變成「詞組代號」集合：命中同義詞組就記 #組號，剩下的字留作一般比對
+const ssExpand = (norm) => { const keys = []; SS_SYN_N.forEach((g, i) => { if (g.some((w) => w && norm.includes(w))) keys.push("#" + i); }); return keys; };
+const ssTokens = (q) => {
+  let raw = String(q || "").normalize("NFKC").split(/[\s　,，、/／]+/).map(ssNorm).filter(Boolean);
+  // 「Hard Off」「Book Off」「2nd Street」這種被空白拆開的品牌，先合回一個詞
+  for (let i = 0; i < raw.length - 1; i++) { const j = raw[i] + raw[i + 1]; if (SS_SYN_N.some((g) => g.includes(j))) { raw.splice(i, 2, j); i--; } }
+  return raw.map((t) => { const syn = SS_SYN_N.findIndex((g) => g.some((w) => w && (w === t || (t.length >= 3 && w.length >= 3 && (w.includes(t) || t.includes(w)))))); return { t, syn }; });
+};
+const ssHit = (tok, spot) => { const hay = ssNorm(spot.name + " " + (spot.desc || "")); return hay.includes(tok.t) || (tok.syn >= 0 && ssExpand(hay).includes("#" + tok.syn)); };
+// 分數＝命中詞的權重和／全部權重；越少站有的詞（例如「星陵台」）權重越高，「神戸」「Off」這種常見詞權重低
+const ssScore = (tokens, spot, w) => {
+  const name = ssNorm(spot.name);
+  let got = 0, tot = 0;
+  tokens.forEach((tok, i) => {
+    const wi = w ? w[i] : 1; tot += wi;
+    if (ssHit(tok, spot)) got += wi * ((name.includes(tok.t) || (tok.syn >= 0 && ssExpand(name).includes("#" + tok.syn))) ? 1 : 0.85);
+  });
+  return tot ? got / tot : 0;
+};
+const SpotSearchSheet = ({ tripData, organize, go, close }) => {
+  const [q, setQ] = useState("");
+  const [geo, setGeo] = useState(null); // { name, lat, lon } 由 Google 找到的位置
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const inputRef = useRef(null);
+  useEffect(() => { setTimeout(() => inputRef.current && inputRef.current.focus(), 80); }, []);
+  useEffect(() => { setGeo(null); setErr(""); }, [q]);
+  // 全部站（含略過），附上「第幾天、第幾站」
+  const all = useMemo(() => {
+    const out = [];
+    window.RAW_KML_DATA.forEach((d, di) => {
+      const list = organize && organize.composeDay ? organize.composeDay(d) : d.spots;
+      let n = 0;
+      list.forEach((x) => { const act = !x.skipped; if (act) n++; out.push({ ...x, di, n: act ? n : null, activeIdx: act ? n - 1 : null }); });
+    });
+    return out;
+  }, [tripData]);
+  const tokens = ssTokens(q);
+  const w = tokens.map((tok) => Math.log((all.length + 1) / (1 + all.filter((x) => ssHit(tok, x)).length)) + 0.2);
+  const res = q.trim() ? all.map((x) => ({ x, sc: ssScore(tokens, x, w) })).filter((r) => r.sc >= (tokens.length > 1 ? 0.5 : 0.8)).sort((a, b) => b.sc - a.sc || (a.x.skipped ? 1 : 0) - (b.x.skipped ? 1 : 0) || a.x.di - b.x.di).slice(0, 30) : [];
+  // 同一地點（80 m 內）的其他站：同一棟樓不同店名也一起列
+  const near = (p, m) => all.filter((y) => typeof y.lat === "number" && parseFloat(getDistanceFromLatLonInKm(p.lat, p.lon, y.lat, y.lon)) * 1000 <= m);
+  const geoHits = geo ? near(geo, 150).map((x) => ({ x, d: Math.round(parseFloat(getDistanceFromLatLonInKm(geo.lat, geo.lon, x.lat, x.lon)) * 1000) })).sort((a, b) => a.d - b.d) : [];
+  const key = hotLS("gPlacesKey", "");
+  const askGoogle = async () => {
+    if (!key || !q.trim()) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST",
+        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.displayName,places.location,places.formattedAddress" },
+        body: JSON.stringify({ textQuery: q.trim(), pageSize: 1, languageCode: "ja", regionCode: "JP", locationBias: { rectangle: { low: { latitude: 34.3, longitude: 133.4 }, high: { latitude: 35.8, longitude: 135.6 } } } }) });
+      hotAddUsage();
+      const j = await r.json();
+      const pl = j.places && j.places[0];
+      if (!r.ok) setErr(((j.error && j.error.message) || "查詢失敗").slice(0, 100));
+      else if (!pl) setErr("Google 也找不到這家店");
+      else setGeo({ name: (pl.displayName && pl.displayName.text) || q, addr: pl.formattedAddress || "", lat: pl.location.latitude, lon: pl.location.longitude });
+    } catch (e) { setErr("離線或查詢失敗"); }
+    setBusy(false);
+  };
+  const open = (x) => { haptic(); close(); setTimeout(() => go(x.activeIdx != null ? { level: "station", day: x.di, spot: x.activeIdx } : { level: "day", day: x.di }), 30); };
+  const Row = ({ x, extra }) => (
+    <button onClick={() => open(x)} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", border: `1px solid ${METRO.line}`, background: x.skipped ? "#F6F4F0" : "#fff", borderRadius: 12, padding: "10px 12px", fontFamily: "inherit", cursor: "pointer" }}>
+      <span style={{ flex: "0 0 auto", minWidth: 54, height: 26, borderRadius: 13, background: METRO.colors[x.di], color: METRO.onColor[x.di], fontSize: 12, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>Day {x.di + 1}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 800, color: x.skipped ? "#8C8578" : METRO.ink, textDecoration: x.skipped ? "line-through" : "none" }}>{x.name}</span>
+        <span style={{ display: "block", fontSize: 11, color: METRO.sub }}>{x.skipped ? "已略過（到那天最底下按「還原」可加回）" : `第 ${x.n} 站${x.time ? "・" + x.time : ""}`}{extra ? "・" + extra : ""}</span>
+      </span>
+      <span style={{ color: METRO.sub }}>›</span>
+    </button>
+  );
+  const sameSpot = res.length ? near(res[0].x, 80).filter((y) => y.sid !== res[0].x.sid) : [];
+  return (
+    <Sheet title="🔎 查站名：這家店排進行程了嗎？" close={close}>
+      <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="店名、地名或地址：Hard Off 星陵台／ハードオフ／Seiryodai" enterKeyHint="search"
+        style={{ minHeight: 46, borderRadius: 23, border: `2px solid ${METRO.line}`, padding: "0 16px", fontSize: 15, fontFamily: "inherit" }} />
+      <div style={{ fontSize: 11, color: METRO.sub, lineHeight: "17px" }}>中文、日文、英文、拼音都可以；繁簡、日文漢字（戶／戸、姬／姫）、全形半形、長音（ō／ou）視為相同。</div>
+      {q.trim() && (res.length ? (
+        <>
+          <div style={{ fontSize: 12, fontWeight: 900, color: METRO.ink }}>找到 {res.length} 站</div>
+          {res.map(({ x, sc }) => <Row key={x.di + ":" + x.sid} x={x} extra={sc < 0.9 ? "部分符合" : ""} />)}
+          {sameSpot.length > 0 && (
+            <>
+              <div style={{ fontSize: 12, fontWeight: 900, color: METRO.ink, marginTop: 4 }}>📍 同一地點（80 m 內）的其他站</div>
+              {sameSpot.map((x) => <Row key={"n" + x.di + ":" + x.sid} x={x} />)}
+            </>
+          )}
+        </>
+      ) : (
+        <div style={{ fontSize: 13, color: METRO.sub }}>行程裡沒有名稱符合的站。</div>
+      ))}
+      {q.trim() && (key ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: `1px dashed ${METRO.line}`, paddingTop: 8 }}>
+          <PillBtn onClick={askGoogle} style={{ minHeight: 42 }}>{busy ? "查詢中…" : "📍 用 Google 找這家店的位置，再比對行程（名字不同也找得到）"}</PillBtn>
+          {err && <div style={{ fontSize: 12, color: "#C2410C" }}>{err}</div>}
+          {geo && (
+            <>
+              <div style={{ fontSize: 12, color: METRO.ink }}>Google：<b>{geo.name}</b>{geo.addr ? "（" + geo.addr.replace(/^日本、?〒?\d{3}-?\d{4}\s*/, "") + "）" : ""}</div>
+              {geoHits.length ? geoHits.map(({ x, d }) => <Row key={"g" + x.di + ":" + x.sid} x={x} extra={d <= 10 ? "同一地點" : `相距 ${d} m`} />)
+                : <div style={{ fontSize: 13, color: METRO.sub }}>這家店 150 m 內沒有任何行程站：還沒排進行程。</div>}
+            </>
+          )}
+        </div>
+      ) : (
+        <div style={{ fontSize: 11, color: METRO.sub }}>在「⭐ 附近熱點」存 Google 金鑰後，可以用店的實際位置比對（同一棟樓、名字完全不同也找得到）。</div>
+      ))}
+    </Sheet>
+  );
+};
 const SimSheet = ({ sim, setSim, close, tripData }) => {
   const [d, setD] = useState(sim ? sim.dayIdx : 2);
   const [m, setM] = useState(sim ? sim.min : 12 * 60 + 20);
@@ -5055,7 +5196,7 @@ const PlanSyncChip = ({ ps, showToast }) => {
     </>
   );
 };
-const RingHome = ({ planSync, openExpenseTable, tripData, st, now, go, gpsOn, gps, enableGps, openSettings, openSim, shoppingList, sim, delay, openKeyModal, twdJpyRate, setTwdJpyRate, showToast }) => {
+const RingHome = ({ openSearch, planSync, openExpenseTable, tripData, st, now, go, gpsOn, gps, enableGps, openSettings, openSim, shoppingList, sim, delay, openKeyModal, twdJpyRate, setTwdJpyRate, showToast }) => {
   const [sheet, setSheet] = useState(null); // "sos" | "hotel"
   const rm = returnMode(st, tripData);
   const [fuelDone, setFuelDone] = useState(() => localStorage.getItem("metro_fuel") === "1");
@@ -5138,6 +5279,7 @@ const RingHome = ({ planSync, openExpenseTable, tripData, st, now, go, gpsOn, gp
       </div>
 
       {planSync && <PlanSyncChip ps={planSync} showToast={showToast} />}
+      {openSearch && <button onClick={() => { haptic(); openSearch(); }} style={{ margin: "0 16px 8px", minHeight: 40, borderRadius: 20, border: `1px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700, textAlign: "left", padding: "0 12px" }}>🔎 查站名：這家店排進行程了嗎？（中日英拼音都可）</button>}
       {openExpenseTable && <button onClick={() => { haptic(); openExpenseTable(); }} style={{ margin: "0 16px 8px", minHeight: 40, borderRadius: 20, border: `1px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700, textAlign: "left", padding: "0 12px" }}>📊 記帳明細（每個品項一列・可匯出 CSV／Excel）</button>}
       {/* 路線圖 */}
       <div style={{ margin: "0 16px", background: "#fff", borderRadius: 24, border: `1px solid ${METRO.line}`, padding: "10px 0 4px" }}>
@@ -5959,7 +6101,7 @@ const OptimizeSheet = ({ day, dayIdx, spots, res, color, organize, close, showTo
     </Sheet>
   );
 };
-const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRoutes, delay, edit, organize, openKeyModal, showToast, runIntelAll, openRadar }) => {
+const DayLine = ({ openSearch, tripData, st, dayIdx, go, back, openDetail, depart, winterRoutes, delay, edit, organize, openKeyModal, showToast, runIntelAll, openRadar }) => {
   const [organizing, setOrganizing] = useState(false);
   const exitOrganizing = () => setOrganizing(false);
   const [insertOpen, setInsertOpen] = useState(false);
@@ -6117,6 +6259,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
                 style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${view === k ? color : METRO.line}`, background: view === k ? color : "#fff", color: view === k ? on : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 }}>{t}</button>
             ))}
             {optRes && <button onClick={() => { haptic(); setOptOpen(true); }} style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900, marginLeft: "auto" }}>🔀 最短順序</button>}
+            {openSearch && <button onClick={() => { haptic(); openSearch(); }} aria-label="查站名" title="查站名：這家店排進行程了嗎？" style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900, marginLeft: optRes ? 0 : "auto" }}>🔎 查站名</button>}
           </div>
         )}
         {!organizing && optWorth && (

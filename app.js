@@ -6347,19 +6347,59 @@ const StaffPhrases = ({ s }) => {
   );
 };
 // 🗺️ 站點周邊 Google 地圖：Maps Embed API（官方免費、不限次數），地圖上的店家圖示可以直接點；路線地圖仍用 OpenStreetMap
+const EMBED_CHIPS = [["文具店", "文房具店"], ["便利商店", "コンビニ"], ["拉麵", "ラーメン"], ["餐廳", "レストラン"], ["咖啡", "カフェ"], ["藥妝店", "ドラッグストア"], ["二手店", "リサイクルショップ"], ["玩具店", "おもちゃ屋"], ["超市", "スーパー"], ["停車場", "駐車場"]];
+// Google 嵌入地圖的搜尋不吃「中心點」，要在關鍵字後面加上地名才會找這附近；地名用 OpenStreetMap 反查（免費），每站只查一次
+const embedArea = async (lat, lon) => {
+  const k = lat.toFixed(3) + "," + lon.toFixed(3);
+  let c = {}; try { c = JSON.parse(localStorage.getItem("embedArea") || "{}"); } catch (e) {}
+  if (c[k]) return c[k];
+  try {
+    const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=ja&lat=" + lat + "&lon=" + lon);
+    const a = ((await r.json()) || {}).address || {};
+    const v = [a.province || a.state || "", a.city || a.town || a.village || a.county || ""].join("");
+    if (v) { c[k] = v; try { localStorage.setItem("embedArea", JSON.stringify(c)); } catch (e) {} }
+    return v;
+  } catch (e) { return ""; }
+};
 const GoogleEmbed = ({ s }) => {
   const [on, setOn] = useState(() => hotLS("gEmbedOn", "1") !== "0");
+  const [q, setQ] = useState("");
+  const [draft, setDraft] = useState("");
+  const [area, setArea] = useState("");
+  useEffect(() => { setQ(""); setDraft(""); setArea(""); }, [s.lat, s.lon]);
+  useEffect(() => { if (q && !area && typeof s.lat === "number") { let dead = false; embedArea(s.lat, s.lon).then((v) => { if (!dead) setArea(v || " "); }); return () => { dead = true; }; } }, [q]);
   const key = hotLS("gPlacesKey", "");
   if (typeof s.lat !== "number" || s.noCoord) return null;
-  const src = key ? "https://www.google.com/maps/embed/v1/view?key=" + encodeURIComponent(key) + "&center=" + s.lat + "," + s.lon + "&zoom=18&language=zh-TW&region=JP" : "";
+  const ll = s.lat + "," + s.lon;
+  // 有關鍵字＝搜尋模式（以這站為中心找附近）；沒有＝只看這站周邊
+  const src = !key ? "" : q
+    ? (area ? "https://www.google.com/maps/embed/v1/search?key=" + encodeURIComponent(key) + "&q=" + encodeURIComponent((EMBED_CHIPS.find((c) => c[0] === q) || [q, q])[1] + " " + area.trim()) + "&center=" + ll + "&zoom=15&language=zh-TW&region=JP" : "about:blank")
+    : "https://www.google.com/maps/embed/v1/view?key=" + encodeURIComponent(key) + "&center=" + ll + "&zoom=18&language=zh-TW&region=JP";
+  const qText = q ? (EMBED_CHIPS.find((c) => c[0] === q) || [q, q])[1] + (area.trim() ? " " + area.trim() : "") : "";
+  const fullUrl = q ? "https://www.google.com/maps/search/" + encodeURIComponent(qText) + "/@" + ll + ",16z" : "https://www.google.com/maps/@" + ll + ",18z";
+  const go = (t) => { const v = (t || "").trim(); setQ(v); setDraft(v); };
   return (
     <SectionCard color="#1A73E8" title="🗺️ Google 地圖（這站周邊）" right={key ? <button onClick={() => { const v = !on; setOn(v); hotSet("gEmbedOn", v ? "1" : "0"); }} style={{ border: 0, background: "none", color: "#1A73E8", fontWeight: 900, fontFamily: "inherit", fontSize: 12 }}>{on ? "收起" : "顯示"}</button> : null}>
       {!key ? (
         <div style={{ fontSize: 12, color: "#6F695F", lineHeight: "19px" }}>在「⭐ 附近熱點」存 Google 金鑰，並在 Google Cloud 為這把金鑰開啟「Maps Embed API」（免費），這裡就會出現可以點店家的 Google 地圖。</div>
       ) : on ? (
         <>
-          <iframe title="Google 地圖" src={src} loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen style={{ width: "100%", height: 320, border: 0, borderRadius: 12 }} />
-          <div style={{ fontSize: 11, color: "#6F695F", marginTop: 4 }}>點地圖上的店家圖示看評分；出現錯誤訊息＝這把金鑰還沒開啟 Maps Embed API。</div>
+          <form onSubmit={(e) => { e.preventDefault(); go(draft); }} style={{ display: "flex", gap: 6 }}>
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="搜尋這站附近，例如：文具店" enterKeyHint="search" aria-label="搜尋這站附近"
+              style={{ flex: 1, minWidth: 0, minHeight: 42, borderRadius: 21, border: `1.5px solid ${METRO.line}`, padding: "0 14px", fontSize: 15, fontFamily: "inherit" }} />
+            <button type="submit" style={{ minHeight: 42, padding: "0 16px", borderRadius: 21, border: 0, background: "#1A73E8", color: "#fff", fontWeight: 900, fontFamily: "inherit" }}>搜尋</button>
+            {q && <button type="button" onClick={() => go("")} style={{ minHeight: 42, padding: "0 12px", borderRadius: 21, border: `1.5px solid ${METRO.line}`, background: "#fff", fontWeight: 900, fontFamily: "inherit" }}>✕</button>}
+          </form>
+          <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+            {EMBED_CHIPS.map(([c]) => (
+              <button key={c} onClick={() => go(c)} style={{ flex: "0 0 auto", minHeight: 32, padding: "0 12px", borderRadius: 16, border: `1.5px solid ${q === c ? "#1A73E8" : METRO.line}`, background: q === c ? "#E8F0FE" : "#fff", color: q === c ? "#1A73E8" : "#3D3830", fontWeight: 800, fontSize: 12, fontFamily: "inherit" }}>{c}</button>
+            ))}
+          </div>
+          <iframe key={src} title="Google 地圖" src={src} loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen style={{ width: "100%", height: 340, border: 0, borderRadius: 12 }} />
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, color: "#6F695F" }}>
+            <span>{q ? (area ? `在${area.trim() || "這站附近"}搜尋「${q}」，地圖以這站為中心；紅色圖釘＝搜尋結果` : "找這站所在的城市…") : "點地圖上的店家圖示看評分"}</span>
+            <a href={fullUrl} target="_blank" rel="noreferrer" style={{ color: "#1A73E8", fontWeight: 800, whiteSpace: "nowrap" }}>{q ? "在 Google 地圖搜尋這附近 ↗" : "開大地圖 ↗"}</a>
+          </div>
         </>
       ) : null}
     </SectionCard>

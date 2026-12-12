@@ -6346,6 +6346,25 @@ const StaffPhrases = ({ s }) => {
     </>
   );
 };
+// 🗺️ 站點周邊 Google 地圖：Maps Embed API（官方免費、不限次數），地圖上的店家圖示可以直接點；路線地圖仍用 OpenStreetMap
+const GoogleEmbed = ({ s }) => {
+  const [on, setOn] = useState(() => hotLS("gEmbedOn", "1") !== "0");
+  const key = hotLS("gPlacesKey", "");
+  if (typeof s.lat !== "number" || s.noCoord) return null;
+  const src = key ? "https://www.google.com/maps/embed/v1/view?key=" + encodeURIComponent(key) + "&center=" + s.lat + "," + s.lon + "&zoom=18&language=zh-TW&region=JP" : "";
+  return (
+    <SectionCard color="#1A73E8" title="🗺️ Google 地圖（這站周邊）" right={key ? <button onClick={() => { const v = !on; setOn(v); hotSet("gEmbedOn", v ? "1" : "0"); }} style={{ border: 0, background: "none", color: "#1A73E8", fontWeight: 900, fontFamily: "inherit", fontSize: 12 }}>{on ? "收起" : "顯示"}</button> : null}>
+      {!key ? (
+        <div style={{ fontSize: 12, color: "#6F695F", lineHeight: "19px" }}>在「⭐ 附近熱點」存 Google 金鑰，並在 Google Cloud 為這把金鑰開啟「Maps Embed API」（免費），這裡就會出現可以點店家的 Google 地圖。</div>
+      ) : on ? (
+        <>
+          <iframe title="Google 地圖" src={src} loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen style={{ width: "100%", height: 320, border: 0, borderRadius: 12 }} />
+          <div style={{ fontSize: 11, color: "#6F695F", marginTop: 4 }}>點地圖上的店家圖示看評分；出現錯誤訊息＝這把金鑰還沒開啟 Maps Embed API。</div>
+        </>
+      ) : null}
+    </SectionCard>
+  );
+};
 const StationPage = ({
   tripData, st, dayIdx, spotIdx, go, back, shoppingList, toggleBought, depart,
   openExpenseModal, openChainFinder, showToast, winterRoutes, sim, launchGemini: launchGeminiPrice, edit, openKeyModal, removeCustomSpot, runIntelAll, openRadar,
@@ -6494,6 +6513,7 @@ const StationPage = ({
           <div style={{ fontSize: 13, lineHeight: "21px", whiteSpace: "pre-wrap" }}>{s.desc ? s.desc.replace(/\s*｜\s*/g, "\n") : "這站沒有備註。"}</div>
         </SectionCard>
         <StaffPhrases s={s} />
+        <GoogleEmbed s={s} />
         <IntelCard s={s} day={day} arr={s.time} dep={minutesToTimeStr(depMin)} mode={(edit && edit.transportModes[s.id]) || "car"} next={next} edit={edit} dayIdx={dayIdx} nSpots={spots.length} runAll={runIntelAll} openKeyModal={openKeyModal} showToast={showToast} />
 
         <SectionCard color="#E89B00" title="購物提醒" right={matches.length ? "這站可能買得到" : `清單還有 ${unbought.length} 項`}>

@@ -6553,7 +6553,6 @@ const StationPage = ({
           <div style={{ fontSize: 13, lineHeight: "21px", whiteSpace: "pre-wrap" }}>{s.desc ? s.desc.replace(/\s*｜\s*/g, "\n") : "這站沒有備註。"}</div>
         </SectionCard>
         <StaffPhrases s={s} />
-        <GoogleEmbed s={s} />
         <IntelCard s={s} day={day} arr={s.time} dep={minutesToTimeStr(depMin)} mode={(edit && edit.transportModes[s.id]) || "car"} next={next} edit={edit} dayIdx={dayIdx} nSpots={spots.length} runAll={runIntelAll} openKeyModal={openKeyModal} showToast={showToast} />
 
         <SectionCard color="#E89B00" title="購物提醒" right={matches.length ? "這站可能買得到" : `清單還有 ${unbought.length} 項`}>

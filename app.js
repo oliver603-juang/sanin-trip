@@ -6336,9 +6336,15 @@ const DayLine = ({ openSearch, tripData, st, dayIdx, go, back, openDetail, depar
           <div style={{ position: "sticky", top: 60, zIndex: 20, background: METRO.bg, paddingTop: 6, marginTop: -6 }}>{dayMapEl("40vh")}</div>
         )}
         {prevHotel && !organizing && (
-          <StopRow time="" lineTop={null} lineBottom={METRO.past} dot={<span style={capsule("#8C8578")} />}>
-            <div style={{ fontSize: 14, color: "#6F695F" }}>{prevHotel.name}</div>
-            <div style={{ fontSize: 11, color: "#6F695F" }}>起點・由 {String(dayIdx).padStart(2, "0")} 轉乘</div>
+          <StopRow time={day.startLeg ? day.startLeg.dep : ""} timeColor="#6F695F" lineTop={null} lineBottom={METRO.past} dot={<span style={capsule("#8C8578")} />}>
+            <div style={{ fontSize: 14, color: "#6F695F" }}>{day.startLeg ? day.startLeg.name : prevHotel.name}</div>
+            <div style={{ fontSize: 11, color: "#6F695F" }}>起點・由 {String(dayIdx).padStart(2, "0")} 轉乘{day.startLeg ? `・${day.startLeg.dep} 出發，${day.startLeg.mode === "walk" ? "步行" : "開車"}往第一站約 ${day.startLeg.min} 分（${day.startLeg.km} km）` : ""}</div>
+            {day.startLeg && (
+              <a href={day.startLeg.nav} target="_blank" rel="noreferrer" onClick={(e) => { e.stopPropagation(); haptic(); }}
+                style={{ alignSelf: "flex-start", marginTop: 4, display: "inline-flex", alignItems: "center", minHeight: 34, padding: "0 12px", borderRadius: 17, background: color, color: METRO.onColor[dayIdx], fontSize: 12, fontWeight: 900, textDecoration: "none" }}>
+                🧭 導航到第一站{spots[0] ? "：" + metroShort(spots[0].name) : ""}
+              </a>
+            )}
           </StopRow>
         )}
         {organizing && <OrganizeList day={day} dayIdx={dayIdx} spots={spots} cur={cur} isToday={isToday} isPastDay={isPastDay} organize={organize} showToast={showToast} color={color} />}
@@ -7531,6 +7537,25 @@ function App() {
         (dayIdx === 0 && window.FLIGHT_INFO?.outbound?.arr) ||
         "09:00";
       let currentMinutes = timeToMinutes(dayStartTimes[day.dayId] || resolvedStart);
+      // 🏨 前一晚住宿 → 第一站：出發時間是「離開飯店」，第一站抵達時間要加上這段車程
+      let startLeg = null;
+      if (dayIdx > 0) {
+        const prev = mergeCustom(window.RAW_KML_DATA[dayIdx - 1]);
+        const hotel = [...prev].reverse().find((x) => isHotel(x.name) || /萬翠樓/.test(x.name));
+        const first = day.spots[0];
+        if (hotel && first && typeof hotel.lat === "number" && typeof first.lat === "number" && hotel.sid !== first.sid) {
+          const d = parseFloat(getDistanceFromLatLonInKm(hotel.lat, hotel.lon, first.lat, first.lon));
+          if (d > 0.05) {
+            const walk = /^步行到/.test(first.name) || d < 0.6;
+            const dt = window.DRIVE_TIMES ? window.DRIVE_TIMES[`${hotel.name}→${first.name}`] : null;
+            const buf = window.DRIVE_BUFFER_MIN != null ? window.DRIVE_BUFFER_MIN : 5;
+            const min = walk ? Math.max(1, Math.round((d / 4) * 60)) : dt && dt.min != null ? dt.min + buf : Math.round((d / 40) * 60) + 10;
+            startLeg = { name: hotel.name, lat: hotel.lat, lon: hotel.lon, dep: minutesToTimeStr(currentMinutes), min, km: d.toFixed(1), mode: walk ? "walk" : "car",
+              nav: `https://www.google.com/maps/dir/?api=1&origin=${hotel.lat},${hotel.lon}&destination=${first.lat},${first.lon}&travelmode=${walk ? "walking" : "driving"}` };
+            currentMinutes += min;
+          }
+        }
+      }
       const newSpots = day.spots.map((spot, idx) => {
         const spotId = spot.sid || `${day.dayId}-s${idx}`;
         // 停車場類景點預設停留 0 分鐘（僅停車/取車，不佔行程時間）
@@ -7650,7 +7675,7 @@ function App() {
           ticket: spot.ticket || null,
         };
       });
-      return { ...day, defaultStart: resolvedStart, spots: newSpots };
+      return { ...day, defaultStart: resolvedStart, startLeg, spots: newSpots };
     });
   }, [dayStartTimes, actualDepartures, simDeps, stays, transportModes, customSpots, orderMap, skipMap]);
 

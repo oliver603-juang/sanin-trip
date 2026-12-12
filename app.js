@@ -5465,13 +5465,15 @@ const InsertSheet = ({ day, dayIdx, spots, st, organize, close, openKeyModal, sh
   };
   const confirm = () => {
     if (!name.trim()) { showToast("請先輸入店名"); return; }
-    let after = mode === "next" ? defaultAfter : mode === "suggest" ? (suggestions[0] && suggestions[0].after) : spots.find((x) => x.sid === afterSid || x.id === afterSid);
+    const afterHotel = mode === "manual" && afterSid === "__afterHotel";
+    let after = afterHotel ? spots[spots.length - 1] : mode === "next" ? defaultAfter : mode === "suggest" ? (suggestions[0] && suggestions[0].after) : spots.find((x) => x.sid === afterSid || x.id === afterSid);
     if (!after) after = defaultAfter || spots[0];
     const anchor = geo || after;
     const sid = "c" + Date.now();
     organize.insertSpotAt(day.dayId, { sid, name: "⭐ " + name.trim(), lat: anchor.lat, lon: anchor.lon, desc: geo ? geo.label : "位置未定（用前一站座標暫代，車程會不準）", defaultStay: stay, mapCode: "", ticket: { adult: 0, child: 0 }, custom: true, noCoord: !geo }, after.sid || after.id);
     try { localStorage.removeItem(CLIP_KEY); } catch (e) {}
-    haptic(20); showToast(`已插在「${metroShort(after.name)}」之後`); close();
+    if (afterHotel && organize.setWalkFrom) organize.setWalkFrom(after.sid || after.id);
+    haptic(20); showToast(afterHotel ? `🏨 已排在飯店之後：入住後從「${metroShort(after.name)}」走過去` : `已插在「${metroShort(after.name)}」之後`); close();
   };
   const stays = ["20 min", "40 min", "1 hr", "1.5 hr"];
   const opt = (sel) => ({ border: `2px solid ${sel ? METRO.ink : METRO.line}`, background: sel ? "#F7F4EE" : "#fff", borderRadius: 14, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, fontFamily: "inherit", textAlign: "left", color: METRO.ink, width: "100%" });
@@ -5516,6 +5518,7 @@ const InsertSheet = ({ day, dayIdx, spots, st, organize, close, openKeyModal, sh
             <select value={afterSid || ""} onChange={(e) => setAfterSid(e.target.value)} style={{ marginTop: 6, minHeight: 40, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 13 }}>
               <option value="">— 插在哪一站之後 —</option>
               {spots.map((x, i) => i <= lastInsertable && i >= Math.max(0, cur) ? <option key={x.id} value={x.sid || x.id}>{i + 1}. {metroShort(x.name)}</option> : null)}
+              {hotelI >= 0 && spots[spots.length - 1] && <option value={"__afterHotel"}>🏨 飯店之後（入住後步行逛街）</option>}
             </select>
           )}
         </span>
@@ -5544,7 +5547,11 @@ const OrganizeList = ({ day, dayIdx, spots, cur, isToday, isPastDay, organize, s
   const announce = (x, newIdx) => { setFlash({ sid: sidOf(x), msg: `${metroShort(x.name)} 已移到第 ${newIdx + 1} 站` }); setTimeout(() => setFlash(null), 1600); };
   const moveBy = (x, i, dir) => {
     const j = i + dir;
-    if (j < firstMovable || j > lastMovable) { haptic(30); showToast(dir < 0 ? "已經是最前面可移動的位置" : "已經在最後（飯店固定在最後）"); return; }
+    if (dir > 0 && j > lastMovable && spots[j] && (isHotel(spots[j].name) || /萬翠樓/.test(spots[j].name)) && organize.moveAfterHotel) {
+      haptic(); organize.moveAfterHotel(day.dayId, sidOf(x)); setFlash({ sid: sidOf(x), msg: `${metroShort(x.name)} 改成入住後步行去` }); setTimeout(() => setFlash(null), 1800);
+      showToast("🏨 已排到飯店之後：入住後走路去，時間從入住後開始算"); return;
+    }
+    if (j < firstMovable || j > lastMovable) { haptic(30); showToast(dir < 0 ? "已經是最前面可移動的位置" : "已經在最後"); return; }
     // 用「插到某站之前」實作，飯店等固定站不會被交換位置；跨過飯店＝改成入住後步行去
     const before = dir < 0 ? spots[j] : spots[j + 1];
     haptic(); organize.moveSpotTo(day.dayId, sidOf(x), before ? sidOf(before) : null); announce(x, j);
@@ -5624,7 +5631,7 @@ const OrganizeList = ({ day, dayIdx, spots, cur, isToday, isPastDay, organize, s
                 <>
                   <div style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
                     <button onClick={() => moveBy(x, i, -1)} style={{ ...btn, opacity: i <= firstMovable ? 0.35 : 1 }}>▲</button>
-                    <button onClick={() => moveBy(x, i, 1)} style={{ ...btn, opacity: i >= lastMovable ? 0.35 : 1 }}>▼</button>
+                    <button onClick={() => moveBy(x, i, 1)} title={i >= lastMovable && spots[i + 1] && isHotel(spots[i + 1].name) ? "移到飯店之後（入住後步行）" : ""} style={{ ...btn, opacity: i >= lastMovable && !(spots[i + 1] && (isHotel(spots[i + 1].name) || /萬翠樓/.test(spots[i + 1].name))) ? 0.35 : 1 }}>▼</button>
                   </div>
                   <button onClick={() => { haptic(); organize.toggleSkip(sid); showToast("已略過，底部可還原"); }} style={{ width: 44, height: 64, borderRadius: 8, border: "1px solid #E2342F", background: "#fff", color: "#E2342F", fontSize: 12, fontWeight: 900, fontFamily: "inherit", padding: 0, flexShrink: 0 }}>略過</button>
                   <div onPointerDown={(e) => onHandleDown(e, x, i)}
@@ -5944,7 +5951,7 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
   };
   const dayMapEl = (h) => {
     const prevDay = dayIdx > 0 ? tripData[dayIdx - 1].spots : null;
-    const start = prevDay && prevDay.length ? prevDay[prevDay.length - 1] : null;
+    const start = prevDay && prevDay.length ? ([...prevDay].reverse().find((x) => isHotel(x.name) || /萬翠樓/.test(x.name)) || prevDay[prevDay.length - 1]) : null;
     return (
       <>
         <DayMap spots={spots} start={start} color={color} cur={cur} doneUpTo={isPastDay ? spots.length : isToday ? cur : 0} height={h} focus={focus} onMarker={(i) => onMarkerRef.current(i)}
@@ -6147,6 +6154,9 @@ const DayLine = ({ tripData, st, dayIdx, go, back, openDetail, depart, winterRou
                     {isDinner && <span style={{ height: 20, padding: "0 7px", borderRadius: 10, background: "#7B52AE", color: "#fff", fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center" }}>晚餐採買</span>}
                     {done && <span style={{ fontSize: 11, color: "#6F695F" }}>✓</span>}
                   </div>
+                  {!s.nextStop && !hotel && (() => { const h = spots.map((y) => isHotel(y.name) || /萬翠樓/.test(y.name)).lastIndexOf(true); if (h < 0 || h >= i || typeof s.lat !== "number") return null;
+                    const km = parseFloat(getDistanceFromLatLonInKm(s.lat, s.lon, spots[h].lat, spots[h].lon)) * 1.3; const wm = Math.max(1, Math.round((km / 4) * 60));
+                    return <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・🏨 最後走回飯店約 {wm} 分</div>; })()}
                   {s.nextStop && !hotel && <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・{s.nextStop.refuel ? `往加油站 ${s.nextStop.refuel.toGas} 分` : s.nextStop.backToCar ? `走回停車場 ${s.nextStop.backToCar.walkMin} 分` : s.nextStop.mode === "walk" ? `步行往下站 ${s.nextStop.travelMin} 分` : `往下站 ${s.nextStop.driveTime.replace("m", " 分")}`}</div>}
                   {hotel && dayIdx < tripData.length - 1 && (
                     <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
@@ -7189,6 +7199,21 @@ function App() {
     sids.splice(j, 0, sid);
     setDayOrder(dayId, sids);
   };
+  // 🏨 入住後步行逛街：把一站移到飯店之後（排在已有的入住後行程最後），前一站往下一站改成 🚶
+  const setWalkFrom = (sid) => setTransportModes((p) => ({ ...p, [sid]: "walk" }));
+  const moveAfterHotel = (dayId, sid) => {
+    const day = window.RAW_KML_DATA.find((d) => d.dayId === dayId);
+    const all = composeDay(day);
+    const vis = all.filter((x) => !x.skipped && x.sid !== sid);
+    const h = vis.map((x) => isHotel(x.name) || /萬翠樓/.test(x.name)).lastIndexOf(true);
+    if (h < 0) return null;
+    const prev = vis[vis.length - 1];
+    const sids = all.map((x) => x.sid).filter((x) => x !== sid);
+    sids.splice(sids.indexOf(prev.sid) + 1, 0, sid);
+    setDayOrder(dayId, sids);
+    setWalkFrom(prev.sid);
+    return prev;
+  };
   const insertSpotAt = (dayId, spot, afterSid) => {
     const day = window.RAW_KML_DATA.find((d) => d.dayId === dayId);
     const sids = composeDay(day).map((x) => x.sid);
@@ -8142,7 +8167,7 @@ function App() {
           runIntelAll={(dayIdx) => setIntelAllRequest({ t: Date.now(), dayIdx })}
           addCustomSpot={addCustomSpot}
           removeCustomSpot={removeCustomSpot}
-          organize={{ composeDay, moveSpotTo, toggleSkip, insertSpotAt, skipMap, setDayOrder, planSync: planSyncApi, openExpenseTable: () => setExpTableOpen(true) }}
+          organize={{ composeDay, moveSpotTo, moveAfterHotel, setWalkFrom, toggleSkip, insertSpotAt, skipMap, setDayOrder, planSync: planSyncApi, openExpenseTable: () => setExpTableOpen(true) }}
           addShoppingItem={addShoppingItem}
           intelAllRequest={intelAllRequest}
           simRequest={metroSimRequest}

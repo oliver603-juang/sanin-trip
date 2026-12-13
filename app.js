@@ -4791,7 +4791,10 @@ const TREASURE = [
   { k: "vintage", icon: "👕", label: "古著", q: "古着屋" },
   { k: "reuse", icon: "♻️", label: "二手", q: "リサイクルショップ 中古" },
   { k: "toy", icon: "🧸", label: "玩具・卡牌", q: "おもちゃ トレカ ホビー 店" },
-  { k: "electronics", icon: "🔌", label: "電器行", q: "家電量販店" }, // Bic Camera、Yamada、EDION、Joshin、K's、Yodobashi…
+  { k: "electronics", icon: "🔌", label: "電器行", q: "家電量販店" },
+  // Hard Off 集團＋BOOKOFF 系列：分兩次查再合併，只留這幾個品牌
+  { k: "offbook", icon: "🔁", label: "Hard Off・Book Off", q: "ハードオフ オフハウス ホビーオフ", qs: ["ハードオフ オフハウス ホビーオフ", "ブックオフ BOOKOFF PLUS BOOKOFF SUPER BAZAAR"],
+    inc: /ハードオフ|HARD ?OFF|オフハウス|OFF ?HOUSE|ホビーオフ|HOBBY ?OFF|ガレージオフ|GARAGE ?OFF|モードオフ|MODE ?OFF|ブックオフ|BOOK ?OFF|BOOKOFF/i }, // Bic Camera、Yamada、EDION、Joshin、K's、Yodobashi…
 ];
 // 沿路找：給小學生的景點分類（Places Text Search）
 const KIDS_CATS = [
@@ -4857,11 +4860,18 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
         : { rectangle: { low: { latitude: Math.min(...lats) - 0.05, longitude: Math.min(...lons) - 0.05 }, high: { latitude: Math.max(...lats) + 0.05, longitude: Math.max(...lons) + 0.05 } } };
       const call = (body) => fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELDS }, body: JSON.stringify(body) });
       try {
-        const base = { textQuery: c.q, pageSize: 20, languageCode: "zh-TW", regionCode: "JP" };
-        let r = rest.length > 1 ? await call({ ...base, searchAlongRouteParameters: { polyline: { encodedPolyline: encodePolyline(rest.map((x) => [x.lat, x.lon])) } } }) : await call({ ...base, locationBias: bias });
-        hotAddUsage();
-        let j = await r.json();
-        if (!r.ok && rest.length > 1) { r = await call({ ...base, locationBias: bias }); hotAddUsage(); j = await r.json(); } // 沿路參數不收就改用整段路線的範圍
+        let r, j = { places: [] };
+        const seenIds = new Set();
+        for (const tq of (c.qs || [c.q])) {
+          const base = { textQuery: tq, pageSize: 20, languageCode: "zh-TW", regionCode: "JP" };
+          let r1 = rest.length > 1 ? await call({ ...base, searchAlongRouteParameters: { polyline: { encodedPolyline: encodePolyline(rest.map((x) => [x.lat, x.lon])) } } }) : await call({ ...base, locationBias: bias });
+          hotAddUsage();
+          let j1 = await r1.json();
+          if (!r1.ok && rest.length > 1) { r1 = await call({ ...base, locationBias: bias }); hotAddUsage(); j1 = await r1.json(); } // 沿路參數不收就改用整段路線的範圍
+          r = r1; if (!r1.ok) { j = j1; break; }
+          (j1.places || []).forEach((pl) => { if (!seenIds.has(pl.id)) { seenIds.add(pl.id); j.places.push(pl); } });
+        }
+        if (c.inc) j.places = (j.places || []).filter((pl) => c.inc.test((pl.displayName && pl.displayName.text) || ""));
         if (!dead) setUsed(hotUsage());
         if (!r.ok) { if (!dead) setErr(((j.error && j.error.message) || "HTTP " + r.status).slice(0, 120)); }
         else {
@@ -5062,14 +5072,27 @@ const HotspotSheet = ({ spot, close }) => {
               headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELDS },
               body: JSON.stringify({ includedTypes: types, maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "zh-TW",
                 locationRestriction: { circle: { center, radius: radius * 1000 } } }) })
-          : await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST",
+          : null;
+        let j, rr = r;
+        if (mode === "sight") { hotAddUsage(); j = await r.json(); }
+        else {
+          j = { places: [] }; const seenIds = new Set();
+          for (const tq of (t.qs || [t.q])) {
+            rr = await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST",
               headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELDS },
-              body: JSON.stringify({ textQuery: t.q, pageSize: 20, languageCode: "zh-TW", regionCode: "JP",
+              body: JSON.stringify({ textQuery: tq, pageSize: 20, languageCode: "zh-TW", regionCode: "JP",
                 locationBias: { circle: { center, radius: Math.min(radius, 50) * 1000 } } }) });
-        hotAddUsage(); if (!dead) setUsed(hotUsage());
-        const j = await r.json();
-        if (!r.ok) {
-          const msg = (j.error && j.error.message) || "HTTP " + r.status;
+            hotAddUsage();
+            const j1 = await rr.json();
+            if (!rr.ok) { j = j1; break; }
+            (j1.places || []).forEach((pl) => { if (!seenIds.has(pl.id)) { seenIds.add(pl.id); j.places.push(pl); } });
+          }
+          if (rr.ok && t.inc) j.places = j.places.filter((pl) => t.inc.test((pl.displayName && pl.displayName.text) || ""));
+        }
+        if (!dead) setUsed(hotUsage());
+        const r2 = rr;
+        if (!r2.ok) {
+          const msg = (j.error && j.error.message) || "HTTP " + r2.status;
           if (mode === "sight" && /type/i.test(msg) && types !== HOT_TYPES_SAFE) return run(HOT_TYPES_SAFE);
           if (!dead) setErr(msg.slice(0, 120));
         } else {

@@ -4782,6 +4782,8 @@ const hotKm = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.
 // 挖寶店用 Text Search（關鍵字比 Places 類型更準，例如「古着」「リサイクルショップ」）；每點一個分類查一次
 const TREASURE = [
   { k: "stationery", icon: "✏️", label: "文具", q: "文房具店" },
+  // 在地文具：排除連鎖大店，留下像富士商会這種地方文具店、事務用品店、折扣文具店
+  { k: "localstat", icon: "🏪", label: "在地文具", q: "文房具店 事務用品 文具 安い", ex: /ロフト|LOFT|ハンズ|HANDS|ダイソー|DAISO|無印|MUJI|セリア|Seria|キャンドゥ|イオン|AEON|ツタヤ|TSUTAYA|蔦屋|ジュンク|紀伊國屋|丸善|ブックオフ|BOOKOFF|ドン・?キホーテ|書店|ブックセンター|ホームセンター|ナフコ|コーナン|カインズ|DCM|ハウジングランド|モール|百貨店|天満屋|ガシャポン/i },
   { k: "craft", icon: "🧶", label: "手工藝品", q: "手作り 雑貨 工芸品 店" },
   { k: "market", icon: "🧺", label: "市集", q: "マルシェ 朝市 市場" },
   { k: "souvenir", icon: "🎁", label: "紀念品", q: "お土産 店" },
@@ -4884,7 +4886,8 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
     })();
     return () => { dead = true; };
   }, [key, ck]);
-  const shown = (list || []).filter((x) => x.min <= maxMin && x.rating >= minR && x.n >= minN).sort((a, b) => a.min - b.min || b.n - a.n).map((x) => ({ ...x, inPlan: findInPlan(x) }));
+  const exRe = (TREASURE.find((t) => t.k === cat) || {}).ex;
+  const shown = (list || []).filter((x) => x.min <= maxMin && x.rating >= minR && x.n >= minN && !(exRe && exRe.test(x.name))).sort((a, b) => a.min - b.min || b.n - a.n).map((x) => ({ ...x, inPlan: findInPlan(x) }));
   const sel = { minHeight: 36, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 13, padding: "0 4px", background: "#fff", color: METRO.ink };
   const tab = (on) => ({ flex: 1, minHeight: 40, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 });
   const chip = (on) => ({ minHeight: 36, padding: "0 10px", borderRadius: 18, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700 });
@@ -5082,7 +5085,8 @@ const HotspotSheet = ({ spot, close }) => {
     run(HOT_TYPES);
     return () => { dead = true; };
   }, [key, ck]);
-  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN).sort((a, b) => (mode === "sight" ? b.n - a.n : a.km - b.km)).map((x) => ({ ...x, inPlan: findInPlan(x) }));
+  const exRe = mode === "treasure" ? (TREASURE.find((t) => t.k === cat) || {}).ex : null;
+  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN && !(exRe && exRe.test(x.name))).sort((a, b) => (mode === "sight" ? b.n - a.n : a.km - b.km)).map((x) => ({ ...x, inPlan: findInPlan(x) }));
   const sel = { minHeight: 40, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 14, padding: "0 6px", background: "#fff", color: METRO.ink };
   const tab = (on) => ({ flex: 1, minHeight: 44, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 14, fontWeight: 900 });
   const chip = (on) => ({ minHeight: 40, padding: "0 12px", borderRadius: 20, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 700 });

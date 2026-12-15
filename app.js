@@ -4806,6 +4806,58 @@ const KIDS_CATS = [
   { k: "train", icon: "🚂", label: "鐵道・交通", q: "鉄道 展示 車両 博物館" },
   { k: "snow", icon: "⛄", label: "玩雪", q: "雪遊び ソリ 子供" },
 ];
+// 🚗 Google 實際車程（Routes API）：每段路查一次存在這台裝置；有資料時時間軸、地圖都用 Google，沒有才用估算
+const GR_KEY = "g_routes_v1";
+let GR = null;
+const grLoad = () => { if (!GR) { try { GR = JSON.parse(localStorage.getItem(GR_KEY) || "{}"); } catch (e) { GR = {}; } } return GR; };
+const grSave = () => { try { localStorage.setItem(GR_KEY, JSON.stringify(GR)); } catch (e) { /* 空間不足：只留記憶體 */ } };
+const grKey = (a, b, mode) => mode + ":" + (+a.lat).toFixed(5) + "," + (+a.lon).toFixed(5) + ">" + (+b.lat).toFixed(5) + "," + (+b.lon).toFixed(5);
+const gLegGet = (a, b, mode) => (a && b && typeof a.lat === "number" && typeof b.lat === "number") ? grLoad()[grKey(a, b, mode)] || null : null;
+const gMin = (g) => Math.max(1, Math.ceil(g.s / 60));
+const decodePolyline = (str) => { const out = []; let i = 0, lat = 0, lng = 0; while (i < str.length) { let b, sh = 0, r = 0; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); lat += r & 1 ? ~(r >> 1) : r >> 1; sh = 0; r = 0; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); lng += r & 1 ? ~(r >> 1) : r >> 1; out.push([lat / 1e5, lng / 1e5]); } return out; };
+const GR_Q = { p: Promise.resolve(), inflight: {} };
+const gLegFetch = (a, b, mode, depISO) => {
+  const key = hotLS("gPlacesKey", "");
+  if (!key || !a || !b || typeof a.lat !== "number" || typeof b.lat !== "number") return Promise.resolve(null);
+  const k = grKey(a, b, mode);
+  if (grLoad()[k]) return Promise.resolve(grLoad()[k]);
+  if (GR_Q.inflight[k]) return GR_Q.inflight[k];
+  const run = GR_Q.p.then(async () => {
+    const body = { origin: { location: { latLng: { latitude: a.lat, longitude: a.lon } } }, destination: { location: { latLng: { latitude: b.lat, longitude: b.lon } } },
+      travelMode: mode === "walk" ? "WALK" : "DRIVE", languageCode: "ja", units: "METRIC" };
+    if (mode !== "walk") { body.routingPreference = "TRAFFIC_AWARE"; if (depISO && new Date(depISO) > new Date()) body.departureTime = depISO; }
+    const go = (bd) => fetch("https://routes.googleapis.com/directions/v2:computeRoutes", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline" }, body: JSON.stringify(bd) });
+    try {
+      let r = await go(body), j = await r.json();
+      if ((!r.ok || !(j.routes && j.routes[0])) && body.departureTime) { delete body.departureTime; r = await go(body); j = await r.json(); }
+      const rt = r.ok && j.routes && j.routes[0];
+      if (!rt || !rt.duration) return null;
+      const v = { s: parseInt(rt.duration, 10) || 0, m: rt.distanceMeters || 0, p: (rt.polyline && rt.polyline.encodedPolyline) || "", t: Date.now() };
+      grLoad()[k] = v; grSave();
+      try { window.dispatchEvent(new Event("groutes")); } catch (e) {}
+      return v;
+    } catch (e) { return null; }
+  });
+  GR_Q.p = run.then(() => new Promise((ok) => setTimeout(ok, 120)), () => null);
+  GR_Q.inflight[k] = run.finally(() => { delete GR_Q.inflight[k]; });
+  return GR_Q.inflight[k];
+};
+// 一天要查的路段（含 🅿️ 走回取車、⛽ 加油、🏨 飯店→第一站）
+const dayLegsForGoogle = (day) => {
+  const legs = []; const ok = (p) => p && typeof p.lat === "number";
+  const dateISO = (() => { const m = (day.date || "").match(/(\d{1,2})\/(\d{1,2})/); return m ? `${window.TRIP_YEAR || 2027}-${String(m[1]).padStart(2, "0")}-${String(m[2]).padStart(2, "0")}` : null; })();
+  const at = (hhmm) => (dateISO && hhmm ? `${dateISO}T${hhmm}:00+09:00` : null);
+  if (day.startLeg && ok(day.spots[0])) legs.push({ a: day.startLeg, b: day.spots[0], mode: day.startLeg.mode, dep: at(day.startLeg.dep) });
+  day.spots.forEach((x, i) => {
+    const ns = x.nextStop, nx = day.spots[i + 1]; if (!ns || !nx || !ok(x)) return;
+    const dep = x.time ? at(minutesToTimeStr(timeToMinutes(x.time) + parseStayDuration(x.stay || "0 min"))) : null;
+    if (ns.backToCar) { legs.push({ a: x, b: ns.backToCar, mode: "walk", dep }); legs.push({ a: ns.backToCar, b: nx, mode: "car", dep }); }
+    else if (ns.refuel) { legs.push({ a: x, b: ns.refuel, mode: "car", dep }); legs.push({ a: ns.refuel, b: nx, mode: "car", dep }); }
+    else legs.push({ a: x, b: nx, mode: ns.mode === "walk" ? "walk" : "car", dep });
+  });
+  return legs.filter((l) => ok(l.a) && ok(l.b) && Math.abs(l.a.lat - l.b.lat) + Math.abs(l.a.lon - l.b.lon) > 0.0002);
+};
 const encodePolyline = (pts) => {
   let out = "", pLat = 0, pLon = 0;
   const enc = (v) => { v = v < 0 ? ~(v << 1) : v << 1; let s = ""; while (v >= 0x20) { s += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } return s + String.fromCharCode(v + 63); };
@@ -5977,6 +6029,13 @@ const roadUnsnap = async (base, a, b, first) => {
   return r;
 };
 const fetchRoadLeg = (a, b, mode) => {
+  // 有 Google 金鑰：用 Google 的路線（和導航、時間軸一致）；沒有才用 OpenStreetMap
+  const g0 = gLegGet(a, b, mode);
+  if (g0 && g0.p) return Promise.resolve({ c: decodePolyline(g0.p), d: g0.m, t: g0.s, g: true });
+  if (hotLS("gPlacesKey", "")) return gLegFetch(a, b, mode).then((g) => (g && g.p ? { c: decodePolyline(g.p), d: g.m, t: g.s, g: true } : fetchRoadLegOSM(a, b, mode)));
+  return fetchRoadLegOSM(a, b, mode);
+};
+const fetchRoadLegOSM = (a, b, mode) => {
   const k = mode + ":" + a.lat.toFixed(5) + "," + a.lon.toFixed(5) + ">" + b.lat.toFixed(5) + "," + b.lon.toFixed(5);
   if (ROUTE_MEM[k]) return ROUTE_MEM[k];
   const c = routeLS()[k];
@@ -6019,7 +6078,7 @@ const drawRoadLegs = (group, legs, color, alive) => {
     fetchRoadLeg(leg.a, leg.b, leg.mode).then((r) => {
       if (!r || !alive()) return;
       group.removeLayer(ph);
-      const tip = (walk ? "🚶 步行" : "🚗 開車") + " 約 " + Math.max(1, Math.round(r.t / 60)) + " 分・" + (r.d >= 1000 ? (r.d / 1000).toFixed(1) + " km" : r.d + " m") + "（不含塞車）";
+      const tip = (walk ? "🚶 步行" : "🚗 開車") + " 約 " + Math.max(1, Math.round(r.t / 60)) + " 分・" + (r.d >= 1000 ? (r.d / 1000).toFixed(1) + " km" : r.d + " m") + (r.g ? "（Google，含預測路況）" : "（OpenStreetMap 估算，不含塞車）");
       if (!walk) L.polyline(r.c, { color: "#fff", weight: 8, opacity: 0.7 }).addTo(group);
       L.polyline(r.c, walk ? { color, weight: 4, opacity: 0.95, dashArray: "1 7", lineCap: "round" } : { color, weight: 5, opacity: 0.85 }).addTo(group).bindTooltip(tip, { sticky: true });
     });
@@ -6349,6 +6408,9 @@ const DayLine = ({ openSearch, tripData, st, dayIdx, go, back, openDetail, depar
                 style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${view === k ? color : METRO.line}`, background: view === k ? color : "#fff", color: view === k ? on : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 }}>{t}</button>
             ))}
             {optRes && <button onClick={() => { haptic(); setOptOpen(true); }} style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900, marginLeft: "auto" }}>🔀 最短順序</button>}
+            {(() => { const legs = dayLegsForGoogle(day); if (!legs.length || !hotLS("gPlacesKey", "")) return null; const got = legs.filter((l) => gLegGet(l.a, l.b, l.mode)).length;
+              return <button onClick={() => { haptic(); if (!window.confirm("用目前的出發時間重新向 Google 查這天的車程（含預測路況）？\n約 " + legs.length + " 次查詢，免費額度內。")) return; const c = grLoad(); legs.forEach((l) => { delete c[grKey(l.a, l.b, l.mode)]; }); grSave(); window.dispatchEvent(new Event("groutes")); showToast && showToast("重新查詢 Google 車程中…"); }}
+                title="時間軸的車程來源" style={{ minHeight: 40, padding: "0 12px", borderRadius: 20, border: `2px solid ${got === legs.length ? "#13804A" : METRO.line}`, background: "#fff", color: got === legs.length ? "#13804A" : METRO.sub, fontFamily: "inherit", fontSize: 12, fontWeight: 900 }}>🚗 Google 車程 {got}/{legs.length}{got === legs.length ? " ✓" : "…"}</button>; })()}
             {openSearch && <button onClick={() => { haptic(); openSearch(); }} aria-label="查站名" title="查站名：這家店排進行程了嗎？" style={{ minHeight: 40, padding: "0 14px", borderRadius: 20, border: `2px solid ${METRO.line}`, background: "#fff", color: METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900, marginLeft: optRes ? 0 : "auto" }}>🔎 查站名</button>}
           </div>
         )}
@@ -6365,7 +6427,7 @@ const DayLine = ({ openSearch, tripData, st, dayIdx, go, back, openDetail, depar
         {prevHotel && !organizing && (
           <StopRow time={day.startLeg ? day.startLeg.dep : ""} timeColor="#6F695F" lineTop={null} lineBottom={METRO.past} dot={<span style={capsule("#8C8578")} />}>
             <div style={{ fontSize: 14, color: "#6F695F" }}>{day.startLeg ? day.startLeg.name : prevHotel.name}</div>
-            <div style={{ fontSize: 11, color: "#6F695F" }}>起點・由 {String(dayIdx).padStart(2, "0")} 轉乘{day.startLeg ? `・${day.startLeg.dep} 出發，${day.startLeg.mode === "walk" ? "步行" : "開車"}往第一站約 ${day.startLeg.min} 分（${day.startLeg.km} km）` : ""}</div>
+            <div style={{ fontSize: 11, color: "#6F695F" }}>起點・由 {String(dayIdx).padStart(2, "0")} 轉乘{day.startLeg ? `・${day.startLeg.dep} 出發，${day.startLeg.mode === "walk" ? "步行" : "開車"}往第一站約 ${day.startLeg.min} 分（${day.startLeg.km} km${day.startLeg.gsrc ? "・Google" : "・估算"}）` : ""}</div>
             {day.startLeg && (
               <a href={day.startLeg.nav} target="_blank" rel="noreferrer" onClick={(e) => { e.stopPropagation(); haptic(); }}
                 style={{ alignSelf: "flex-start", marginTop: 4, display: "inline-flex", alignItems: "center", minHeight: 34, padding: "0 12px", borderRadius: 17, background: color, color: METRO.onColor[dayIdx], fontSize: 12, fontWeight: 900, textDecoration: "none" }}>
@@ -6429,7 +6491,7 @@ const DayLine = ({ openSearch, tripData, st, dayIdx, go, back, openDetail, depar
                   {!s.nextStop && !hotel && (() => { const h = spots.map((y) => isHotel(y.name) || /萬翠樓/.test(y.name)).lastIndexOf(true); if (h < 0 || h >= i || typeof s.lat !== "number") return null;
                     const km = parseFloat(getDistanceFromLatLonInKm(s.lat, s.lon, spots[h].lat, spots[h].lon)) * 1.3; const wm = Math.max(1, Math.round((km / 4) * 60));
                     return <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・🏨 最後走回飯店約 {wm} 分</div>; })()}
-                  {s.nextStop && !hotel && <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・{s.nextStop.refuel ? `往加油站 ${s.nextStop.refuel.toGas} 分` : s.nextStop.backToCar ? `走回停車場 ${s.nextStop.backToCar.walkMin} 分` : s.nextStop.mode === "walk" ? `步行往下站 ${s.nextStop.travelMin} 分` : `往下站 ${s.nextStop.driveTime.replace("m", " 分")}`}</div>}
+                  {s.nextStop && !hotel && <div style={{ fontSize: 11, color: "#6F695F" }}>停留 {s.stay}・{s.nextStop.refuel ? `往加油站 ${s.nextStop.refuel.toGas} 分` : s.nextStop.backToCar ? `走回停車場 ${s.nextStop.backToCar.walkMin} 分` : s.nextStop.mode === "walk" ? `步行往下站 ${s.nextStop.travelMin} 分` : `往下站 ${s.nextStop.driveTime.replace("m", " 分")}${s.nextStop.gsrc ? "（Google）" : "（估）"}`}</div>}
                   {hotel && dayIdx < tripData.length - 1 && (
                     <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
                       <span style={{ fontSize: 11, color: "#3D3830" }}>明天轉乘</span>
@@ -7554,6 +7616,9 @@ function App() {
     setCustomSpots((p) => ({ ...p, [dayId]: [...(p[dayId] || []), { ...spot, afterSid }] }));
     setDayOrder(dayId, sids);
   };
+  const [gTick, setGTick] = useState(0);
+  const gTickTimer = useRef(null);
+  useEffect(() => { const f = () => { clearTimeout(gTickTimer.current); gTickTimer.current = setTimeout(() => setGTick((t) => t + 1), 500); }; window.addEventListener("groutes", f); return () => window.removeEventListener("groutes", f); }, []);
   const tripData = useMemo(() => {
     return window.RAW_KML_DATA.map((rawDay, dayIdx) => {
       const day = { ...rawDay, spots: mergeCustom(rawDay) };
@@ -7576,8 +7641,9 @@ function App() {
             const walk = /^步行到/.test(first.name) || d < 0.6;
             const dt = window.DRIVE_TIMES ? window.DRIVE_TIMES[`${hotel.name}→${first.name}`] : null;
             const buf = window.DRIVE_BUFFER_MIN != null ? window.DRIVE_BUFFER_MIN : 5;
-            const min = walk ? Math.max(1, Math.round((d / 4) * 60)) : dt && dt.min != null ? dt.min + buf : Math.round((d / 40) * 60) + 10;
-            startLeg = { name: hotel.name, lat: hotel.lat, lon: hotel.lon, dep: minutesToTimeStr(currentMinutes), min, km: d.toFixed(1), mode: walk ? "walk" : "car",
+            const gs = gLegGet(hotel, first, walk ? "walk" : "car");
+            const min = gs ? gMin(gs) + (walk ? 0 : buf) : walk ? Math.max(1, Math.round((d / 4) * 60)) : dt && dt.min != null ? dt.min + buf : Math.round((d / 40) * 60) + 10;
+            startLeg = { name: hotel.name, lat: hotel.lat, lon: hotel.lon, dep: minutesToTimeStr(currentMinutes), min, km: gs ? (gs.m / 1000).toFixed(1) : d.toFixed(1), mode: walk ? "walk" : "car", gsrc: !!gs,
               nav: `https://www.google.com/maps/dir/?api=1&origin=${hotel.lat},${hotel.lon}&destination=${first.lat},${first.lon}&travelmode=${walk ? "walking" : "driving"}` };
             currentMinutes += min;
           }
@@ -7627,8 +7693,9 @@ function App() {
             // ⛽ 還車前加滿油：開到加油站 → 加油 → 開到還車點
             const d1 = parseFloat(getDistanceFromLatLonInKm(spot.lat, spot.lon, RF.lat, RF.lon));
             const d2 = parseFloat(getDistanceFromLatLonInKm(RF.lat, RF.lon, nextSpot.lat, nextSpot.lon));
-            const toGas = Math.max(3, Math.round(d1 < 2 ? (d1 / 20) * 60 + 3 : (d1 / 40) * 60 + 5));
-            const toRet = Math.max(3, Math.round((d2 / 20) * 60 + 5));
+            const g1 = gLegGet(spot, RF, "car"), g2 = gLegGet(RF, nextSpot, "car");
+            const toGas = g1 ? gMin(g1) + 2 : Math.max(3, Math.round(d1 < 2 ? (d1 / 20) * 60 + 3 : (d1 / 40) * 60 + 5));
+            const toRet = g2 ? gMin(g2) + 3 : Math.max(3, Math.round((d2 / 20) * 60 + 5));
             const gasAt = departureMinutes + toGas;
             currentMinutes = gasAt + (RF.minutes || 8) + toRet;
             nextArrivalTimeStr = minutesToTimeStr(currentMinutes);
@@ -7641,17 +7708,18 @@ function App() {
           } else if (anchorIdx >= 0) {
             const park = day.spots[anchorIdx];
             const walkKm = parseFloat(getDistanceFromLatLonInKm(spot.lat, spot.lon, park.lat, park.lon));
-            const walkMin = Math.max(3, Math.round((walkKm * 1.3 / 4) * 60));
+            const gw = gLegGet(spot, park, "walk"), gd = gLegGet(park, nextSpot, "car");
+            const walkMin = gw ? gMin(gw) : Math.max(3, Math.round((walkKm * 1.3 / 4) * 60));
             const dt2 = window.DRIVE_TIMES ? window.DRIVE_TIMES[`${park.name}→${nextSpot.name}`] : null;
             const buf = window.DRIVE_BUFFER_MIN != null ? window.DRIVE_BUFFER_MIN : 5;
             const d2 = getDistanceFromLatLonInKm(park.lat, park.lon, nextSpot.lat, nextSpot.lon);
-            const driveMin = dt2 && dt2.min != null ? dt2.min + buf : Math.round((d2 / 40) * 60 + 10);
+            const driveMin = gd ? gMin(gd) + buf : dt2 && dt2.min != null ? dt2.min + buf : Math.round((d2 / 40) * 60 + 10);
             const backAt = departureMinutes + walkMin;
             currentMinutes = backAt + driveMin;
             nextArrivalTimeStr = minutesToTimeStr(currentMinutes);
             nextStopInfo = {
               name: nextSpot.name, lat: nextSpot.lat, lon: nextSpot.lon,
-              distance: `${d2} km`, isRealDrive: !!(dt2 && dt2.min != null),
+              distance: gd ? `${(gd.m / 1000).toFixed(1)} km` : `${d2} km`, isRealDrive: !!gd || !!(dt2 && dt2.min != null), gsrc: !!gd,
               driveTime: driveMin + "m", walkTime: walkMin + "m", mode: "car", travelMin: walkMin + driveMin,
               backToCar: { idx: anchorIdx, name: park.name, lat: park.lat, lon: park.lon, walkMin, at: minutesToTimeStr(backAt), driveMin },
               navLink: `https://www.google.com/maps/dir/?api=1&destination=${park.lat},${park.lon}&travelmode=walking`,
@@ -7664,7 +7732,10 @@ function App() {
           const hasRealDrive = !!(dt && dt.min != null);
           const speed = mode === "car" ? 40 : 4;
           let travelMinutes;
-          if (mode === "car" && hasRealDrive) {
+          const gl = gLegGet(spot, nextSpot, mode === "car" ? "car" : "walk");
+          if (gl) {
+            travelMinutes = gMin(gl) + (mode === "car" ? driveBuffer : 0); // Google 實際車程＋停車緩衝
+          } else if (mode === "car" && hasRealDrive) {
             travelMinutes = dt.min + driveBuffer; // 真實車程＋停車緩衝
           } else {
             travelMinutes = Math.round((dist / speed) * 60);
@@ -7676,10 +7747,10 @@ function App() {
             name: nextSpot.name,
             lat: nextSpot.lat,
             lon: nextSpot.lon,
-            distance: hasRealDrive && dt.km != null ? `${dt.km} km` : `${dist} km`,
-            isRealDrive: hasRealDrive,
+            distance: gl ? `${(gl.m / 1000).toFixed(1)} km` : hasRealDrive && dt.km != null ? `${dt.km} km` : `${dist} km`,
+            isRealDrive: !!gl || hasRealDrive, gsrc: !!gl,
             driveTime:
-              (hasRealDrive ? dt.min + driveBuffer : Math.round((dist / 40) * 60 + 10)) + "m",
+              (gl && mode === "car" ? travelMinutes : hasRealDrive ? dt.min + driveBuffer : Math.round((dist / 40) * 60 + 10)) + "m",
             walkTime: Math.round((dist / 4) * 60) + "m",
             navLink: `https://www.google.com/maps/dir/?api=1&destination=${nextSpot.lat},${nextSpot.lon}&travelmode=${mode === "car" ? "driving" : "walking"}&dir_action=navigate`,
             mode, travelMin: travelMinutes,
@@ -7704,7 +7775,13 @@ function App() {
       });
       return { ...day, defaultStart: resolvedStart, startLeg, spots: newSpots };
     });
-  }, [dayStartTimes, actualDepartures, simDeps, stays, transportModes, customSpots, orderMap, skipMap]);
+  }, [dayStartTimes, actualDepartures, simDeps, stays, transportModes, customSpots, orderMap, skipMap, gTick]);
+  // 🚗 背景補查 Google 車程：缺哪段查哪段，查到就重算時間（每段只查一次，存在這台裝置）
+  useEffect(() => {
+    if (!hotLS("gPlacesKey", "")) return;
+    const legs = tripData.flatMap((d) => dayLegsForGoogle(d)).filter((l) => !gLegGet(l.a, l.b, l.mode));
+    legs.slice(0, 40).forEach((l) => gLegFetch(l.a, l.b, l.mode, l.dep));
+  }, [tripData]);
 
   // --- 統計數據計算 ---
   const dailyStats = useMemo(() => {

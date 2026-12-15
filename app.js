@@ -4807,9 +4807,9 @@ const KIDS_CATS = [
   { k: "snow", icon: "⛄", label: "玩雪", q: "雪遊び ソリ 子供" },
 ];
 // 🚗 Google 實際車程（Routes API）：每段路查一次存在這台裝置；有資料時時間軸、地圖都用 Google，沒有才用估算
-const GR_KEY = "g_routes_v1";
+const GR_KEY = "g_routes_v2";
 let GR = null;
-const grLoad = () => { if (!GR) { try { GR = JSON.parse(localStorage.getItem(GR_KEY) || "{}"); } catch (e) { GR = {}; } } return GR; };
+const grLoad = () => { if (!GR) { try { localStorage.removeItem("g_routes_v1"); GR = JSON.parse(localStorage.getItem(GR_KEY) || "{}"); } catch (e) { GR = {}; } } return GR; };
 const grSave = () => { try { localStorage.setItem(GR_KEY, JSON.stringify(GR)); } catch (e) { /* 空間不足：只留記憶體 */ } };
 const grKey = (a, b, mode) => mode + ":" + (+a.lat).toFixed(5) + "," + (+a.lon).toFixed(5) + ">" + (+b.lat).toFixed(5) + "," + (+b.lon).toFixed(5);
 const gLegGet = (a, b, mode) => (a && b && typeof a.lat === "number" && typeof b.lat === "number") ? grLoad()[grKey(a, b, mode)] || null : null;
@@ -4831,9 +4831,34 @@ const gLegFetch = (a, b, mode, depISO) => {
     try {
       let r = await go(body), j = await r.json();
       if ((!r.ok || !(j.routes && j.routes[0])) && body.departureTime) { delete body.departureTime; r = await go(body); j = await r.json(); }
-      const rt = r.ok && j.routes && j.routes[0];
+      let rt = r.ok && j.routes && j.routes[0];
       if (!rt || !rt.duration) return null;
-      const v = { s: parseInt(rt.duration, 10) || 0, m: rt.distanceMeters || 0, p: (rt.polyline && rt.polyline.encodedPolyline) || "", t: Date.now() };
+      let pre = null, post = null;
+      // 站點座標剛好落在高速公路上（例：星陵台的店緊貼神戸淡路鳴門道）→ Google 也會從高速公路出發、繞到淡路島。
+      // 繞太遠時，在兩端 60／120 m 周圍各取 8 點，用 Route Matrix 一次比出最近的一般道路上下車點，再重查一次
+      const straight = parseFloat(getDistanceFromLatLonInKm(a.lat, a.lon, b.lat, b.lon)) * 1000;
+      if (mode !== "walk" && (rt.distanceMeters || 0) > straight * 1.8 + 1000) {
+        const ring = (p0) => { const o = [p0]; [60, 120].forEach((rr) => { for (let q = 0; q < 8; q++) { const g = (q * Math.PI) / 4;
+          o.push({ lat: p0.lat + (rr * Math.cos(g)) / 110540, lon: p0.lon + (rr * Math.sin(g)) / (111320 * Math.cos((p0.lat * Math.PI) / 180)) }); } }); return o; };
+        const pa = ring(a), pb = ring(b), wp = (q) => ({ waypoint: { location: { latLng: { latitude: q.lat, longitude: q.lon } } } });
+        try {
+          const mr = await fetch("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix", { method: "POST",
+            headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "originIndex,destinationIndex,distanceMeters,condition" },
+            body: JSON.stringify({ origins: pa.map(wp), destinations: pb.map(wp), travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE" }) });
+          const mj = await mr.json();
+          let best = null;
+          (Array.isArray(mj) ? mj : []).forEach((e) => { if (e.distanceMeters && (!best || e.distanceMeters < best.distanceMeters)) best = e; });
+          if (best && best.distanceMeters < (rt.distanceMeters || 0) * 0.8) {
+            const oa = pa[best.originIndex || 0], ob = pb[best.destinationIndex || 0];
+            const b2 = { ...body, origin: wp(oa).waypoint, destination: wp(ob).waypoint };
+            let r2 = await go(b2), j2 = await r2.json();
+            if ((!r2.ok || !(j2.routes && j2.routes[0])) && b2.departureTime) { delete b2.departureTime; r2 = await go(b2); j2 = await r2.json(); }
+            const rt2 = r2.ok && j2.routes && j2.routes[0];
+            if (rt2 && rt2.duration && (rt2.distanceMeters || 0) < (rt.distanceMeters || 0) * 0.8) { rt = rt2; pre = [a.lat, a.lon]; post = [b.lat, b.lon]; }
+          }
+        } catch (e) { /* 比對失敗就用原本的路線 */ }
+      }
+      const v = { s: parseInt(rt.duration, 10) || 0, m: rt.distanceMeters || 0, p: (rt.polyline && rt.polyline.encodedPolyline) || "", t: Date.now(), pre, post };
       grLoad()[k] = v; grSave();
       try { window.dispatchEvent(new Event("groutes")); } catch (e) {}
       return v;
@@ -6031,8 +6056,9 @@ const roadUnsnap = async (base, a, b, first) => {
 const fetchRoadLeg = (a, b, mode) => {
   // 有 Google 金鑰：用 Google 的路線（和導航、時間軸一致）；沒有才用 OpenStreetMap
   const g0 = gLegGet(a, b, mode);
-  if (g0 && g0.p) return Promise.resolve({ c: decodePolyline(g0.p), d: g0.m, t: g0.s, g: true });
-  if (hotLS("gPlacesKey", "")) return gLegFetch(a, b, mode).then((g) => (g && g.p ? { c: decodePolyline(g.p), d: g.m, t: g.s, g: true } : fetchRoadLegOSM(a, b, mode)));
+  const gc = (g) => [].concat(g.pre ? [g.pre] : [], decodePolyline(g.p), g.post ? [g.post] : []);
+  if (g0 && g0.p) return Promise.resolve({ c: gc(g0), d: g0.m, t: g0.s, g: true });
+  if (hotLS("gPlacesKey", "")) return gLegFetch(a, b, mode).then((g) => (g && g.p ? { c: gc(g), d: g.m, t: g.s, g: true } : fetchRoadLegOSM(a, b, mode)));
   return fetchRoadLegOSM(a, b, mode);
 };
 const fetchRoadLegOSM = (a, b, mode) => {

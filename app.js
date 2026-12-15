@@ -4780,6 +4780,8 @@ const hotUsage = () => { try { const u = JSON.parse(hotLS("gPlacesUsage", "{}"))
 const hotAddUsage = () => hotSet("gPlacesUsage", JSON.stringify({ m: hotMonth(), n: hotUsage() + 1 }));
 const hotKm = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r; return 6371 * Math.hypot(x, y); };
 // 挖寶店用 Text Search（關鍵字比 Places 類型更準，例如「古着」「リサイクルショップ」）；每點一個分類查一次
+// Google 偶爾把關鍵字當成地址，回傳「2-chōme-15-5 Achi」「2620-1 Senoo」這種門牌：名稱像地址的一律拿掉
+const SS_ADDR = /^[\d０-９]+[-−‐－][\d０-９]|chōme|丁目[\d０-９]/i;
 const TREASURE = [
   { k: "stationery", icon: "✏️", label: "文具", q: "文房具店" },
   // 在地文具：排除連鎖大店，留下像富士商会這種地方文具店、事務用品店、折扣文具店
@@ -4792,7 +4794,7 @@ const TREASURE = [
   { k: "reuse", icon: "♻️", label: "二手", q: "リサイクルショップ 中古" },
   { k: "toy", icon: "🧸", label: "玩具・卡牌", q: "おもちゃ トレカ ホビー 店" },
   { k: "electronics", icon: "🔌", label: "電器行", q: "家電量販店" },
-  { k: "drug", icon: "💊", label: "藥妝店", q: "ドラッグストア" }, // マツキヨ、ココカラ、ツルハ、ウエルシア、スギ、コスモス、ダイコク…
+  { k: "drug", icon: "💊", label: "藥妝店", q: "薬局 ドラッグストア", qs: ["薬局 ドラッグストア", "ドラッグストアコスモス"] }, // 單查「ドラッグストア」Google 會當成地址；分兩次（一般＋コスモス）再合併 // マツキヨ、ココカラ、ツルハ、ウエルシア、スギ、コスモス、ダイコク…
   // Hard Off 集團＋BOOKOFF 系列：分兩次查再合併，只留這幾個品牌
   { k: "offbook", icon: "🔁", label: "Hard Off・Book Off", q: "ハードオフ オフハウス ホビーオフ", qs: ["ハードオフ オフハウス ホビーオフ", "ブックオフ BOOKOFF PLUS BOOKOFF SUPER BAZAAR"],
     inc: /ハードオフ|HARD ?OFF|オフハウス|OFF ?HOUSE|ホビーオフ|HOBBY ?OFF|ガレージオフ|GARAGE ?OFF|モードオフ|MODE ?OFF|ブックオフ|BOOK ?OFF|BOOKOFF/i }, // Bic Camera、Yamada、EDION、Joshin、K's、Yodobashi…
@@ -4975,7 +4977,7 @@ const RouteFinder = ({ spots, cur, color, onPick }) => {
     return () => { dead = true; };
   }, [key, ck]);
   const exRe = (TREASURE.find((t) => t.k === cat) || {}).ex;
-  const shown = (list || []).filter((x) => x.min <= maxMin && x.rating >= minR && x.n >= minN && !(exRe && exRe.test(x.name))).sort((a, b) => a.min - b.min || b.n - a.n).map((x) => ({ ...x, inPlan: findInPlan(x) }));
+  const shown = (list || []).filter((x) => x.min <= maxMin && x.rating >= minR && x.n >= minN && !(exRe && exRe.test(x.name)) && !SS_ADDR.test(x.name)).sort((a, b) => a.min - b.min || b.n - a.n).map((x) => ({ ...x, inPlan: findInPlan(x) }));
   const sel = { minHeight: 36, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 13, padding: "0 4px", background: "#fff", color: METRO.ink };
   const tab = (on) => ({ flex: 1, minHeight: 40, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 900 });
   const chip = (on) => ({ minHeight: 36, padding: "0 10px", borderRadius: 18, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 12, fontWeight: 700 });
@@ -5187,7 +5189,7 @@ const HotspotSheet = ({ spot, close }) => {
     return () => { dead = true; };
   }, [key, ck]);
   const exRe = mode === "treasure" ? (TREASURE.find((t) => t.k === cat) || {}).ex : null;
-  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN && !(exRe && exRe.test(x.name))).sort((a, b) => (mode === "sight" ? b.n - a.n : a.km - b.km)).map((x) => ({ ...x, inPlan: findInPlan(x) }));
+  const shown = (list || []).filter((x) => x.rating >= minR && x.n >= minN && !(exRe && exRe.test(x.name)) && !SS_ADDR.test(x.name)).sort((a, b) => (mode === "sight" ? b.n - a.n : a.km - b.km)).map((x) => ({ ...x, inPlan: findInPlan(x) }));
   const sel = { minHeight: 40, borderRadius: 10, border: `1px solid ${METRO.line}`, fontFamily: "inherit", fontSize: 14, padding: "0 6px", background: "#fff", color: METRO.ink };
   const tab = (on) => ({ flex: 1, minHeight: 44, borderRadius: 12, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 14, fontWeight: 900 });
   const chip = (on) => ({ minHeight: 40, padding: "0 12px", borderRadius: 20, border: `2px solid ${on ? METRO.ink : METRO.line}`, background: on ? METRO.ink : "#fff", color: on ? "#fff" : METRO.ink, fontFamily: "inherit", fontSize: 13, fontWeight: 700 });

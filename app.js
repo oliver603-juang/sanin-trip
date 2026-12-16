@@ -4801,8 +4801,8 @@ const TREASURE = [
 ];
 // 沿路找：給小學生的景點分類（Places Text Search）
 const KIDS_CATS = [
-  { k: "kids", icon: "👧", label: "小學生最愛", q: "子供 人気 遊び スポット" },
-  { k: "museum", icon: "🔬", label: "博物館・科學館", q: "科学館 博物館 子供" },
+  { k: "kids", icon: "👧", label: "小學生最愛", q: "子供 人気 遊び スポット", qs: ["子供 人気 遊び スポット", "観光スポット 家族 子供"] },
+  { k: "museum", icon: "🔬", label: "博物館・科學館", q: "博物館 記念館 ミュージアム", qs: ["博物館 記念館 ミュージアム", "科学館 子供"] }, // 「科学館 博物館 子供」太窄，Day 3 只查得到 1 筆
   { k: "play", icon: "🛝", label: "公園・遊樂", q: "公園 大型遊具 アスレチック" },
   { k: "animal", icon: "🐧", label: "動物・水族館", q: "動物園 水族館 ふれあい" },
   { k: "craft", icon: "🎨", label: "體驗工房", q: "体験 工房 子供 手作り" },

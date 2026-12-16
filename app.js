@@ -6863,6 +6863,20 @@ const StationPage = ({
                   </button>
                 </div>
               )}
+              {!hotel && !/還車|取車|機場|接泊/.test(s.name) && window.__planMoveDay && (
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <div style={{ fontSize: 12, color: METRO.sub, flex: "1 0 100%" }}>移到其他天<span style={{ fontSize: 11 }}>（自動插在那天繞路最少的位置）</span></div>
+                  {window.RAW_KML_DATA.map((d, k) => k === dayIdx ? null : (
+                    <button key={d.dayId} onClick={() => {
+                        haptic();
+                        if (!window.confirm(`把「${metroShort(s.name)}」移到 Day ${k + 1}（${d.date}）？`)) return;
+                        const r = window.__planMoveDay(day.dayId, s.sid, d.dayId);
+                        if (r) { showToast && showToast(`已移到 Day ${k + 1}：插在「${metroShort(r.after)}」之後`); go({ level: "day", day: k }, "replaceParent"); }
+                      }}
+                      style={{ minHeight: 36, padding: "0 12px", borderRadius: 18, border: `2px solid ${METRO.colors[k]}`, background: "#fff", color: METRO.ink, fontWeight: 900, fontSize: 12, fontFamily: "inherit" }}>Day {k + 1}</button>
+                  ))}
+                </div>
+              )}
               {!showTicket && (
                 <button onClick={() => { haptic(); setTicketOpen(true); }} style={{ alignSelf: "flex-start", minHeight: 32, padding: "0 10px", borderRadius: 16, border: `1px dashed ${METRO.past}`, background: "transparent", color: METRO.sub, fontFamily: "inherit", fontSize: 11, fontWeight: 700 }}>
                   商店／交通不收門票・➕ 有特展或入場費才加
@@ -7626,6 +7640,29 @@ function App() {
   window.__planAll = () => window.RAW_KML_DATA.flatMap((d, di) => { let n = 0; return composeDay(d).map((x) => ({ ...x, di, n: x.skipped ? null : ++n })); });
   window.__planInsert = (dayId, spot, afterSid) => insertSpotAt(dayId, spot, afterSid);
   window.__planToggleSkip = (sid) => toggleSkip(sid);
+  // 📅 移到其他天：自訂站整個搬過去；設定檔裡的站則在原本那天「略過」、在新的那天加一個副本
+  window.__planMoveDay = (fromDayId, sid, toDayId) => {
+    const from = window.RAW_KML_DATA.find((d) => d.dayId === fromDayId), to = window.RAW_KML_DATA.find((d) => d.dayId === toDayId);
+    if (!from || !to) return null;
+    const x = composeDay(from).find((y) => y.sid === sid); if (!x) return null;
+    const act = composeDay(to).filter((y) => !y.skipped);
+    const km = (a, b) => parseFloat(getDistanceFromLatLonInKm(a.lat, a.lon, b.lat, b.lon));
+    let best = null;
+    for (let i = 0; i < act.length - 1; i++) {
+      const a = act[i], b = act[i + 1];
+      if (typeof a.lat !== "number" || typeof b.lat !== "number" || typeof x.lat !== "number") continue;
+      if (isHotel(a.name) || /萬翠樓|還車|機場|接泊/.test(a.name) || /^接泊到/.test(b.name)) continue;
+      const add = km(a, x) + km(x, b) - km(a, b);
+      if (!best || add < best.add) best = { a, add };
+    }
+    if (!best) { const h = act.findIndex((y) => isHotel(y.name) || /萬翠樓/.test(y.name)); best = { a: act[h > 0 ? h - 1 : act.length - 1] }; }
+    if (!best.a) return null;
+    const { skipped, custom, afterSid, id, time, stay, nextStop, ...rest } = x;
+    const copy = { ...rest, sid: "c" + Date.now(), name: /^⭐/.test(x.name) ? x.name : "⭐ " + x.name, defaultStay: (stays[x.id] || stays[x.sid] || x.defaultStay || "40 min") };
+    if (x.custom) removeCustomSpot(fromDayId, sid); else setSkipMap((p) => ({ ...p, [sid]: true }));
+    insertSpotAt(toDayId, copy, best.a.sid);
+    return { after: best.a.name };
+  };
   const setDayOrder = (dayId, sids) => setOrderMap((p) => ({ ...p, [dayId]: sids }));
   const toggleSkip = (sid) => setSkipMap((p) => { const n = { ...p }; if (n[sid]) delete n[sid]; else n[sid] = true; return n; });
   // 拖曳：把 sid 移到 beforeSid 之前（beforeSid 為 null＝移到最後一個可移動位置，即飯店之前）

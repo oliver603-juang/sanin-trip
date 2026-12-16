@@ -5230,15 +5230,35 @@ const HotspotSheet = ({ spot, close }) => {
           )}
           {view === "map" && shown.length > 0 && <HotMap spot={spot} items={shown} radius={radius} />}
           {view === "map" && shown.length > 0 && <div style={{ fontSize: 12, color: METRO.sub }}>點橘色號碼看店名，再點連結用 Google 地圖打開。號碼對應下方清單。</div>}
-          {shown.map((x, i) => (
-            <a key={x.id} href={x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name))} target="_blank" rel="noreferrer" onClick={() => haptic()}
-              style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px", borderRadius: 14, border: `2px solid ${METRO.line}`, textDecoration: "none", color: METRO.ink }}>
-              <span style={{ fontSize: 16, fontWeight: 900 }}>{i + 1}. {x.name}</span>
-              {x.inPlan && <span style={{ fontSize: 12, fontWeight: 900, color: x.inPlan.skipped ? "#8A5A00" : "#13804A", background: x.inPlan.skipped ? "#FFF6E3" : "#E6F4EA", borderRadius: 8, padding: "2px 6px", alignSelf: "flex-start" }}>{planTag(x.inPlan)}</span>}
-              <span style={{ fontSize: 13 }}>{x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + " 則評論）" : "尚無評分"}・{x.type || "店家"}・{x.km.toFixed(1)} km</span>
-              <span style={{ fontSize: 12, color: METRO.sub }}>點一下用 Google 地圖打開 ↗</span>
-            </a>
-          ))}
+          {shown.map((x, i) => {
+            const url = x.url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.name));
+            const ip = x.inPlan, inAct = ip && !ip.skipped;
+            return (
+            <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "12px 14px", borderRadius: 14, border: `2px solid ${METRO.line}`, color: METRO.ink, background: inAct ? "#F6F4F0" : "#fff" }}>
+              <a href={url} target="_blank" rel="noreferrer" onClick={() => haptic()} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4, textDecoration: "none", color: METRO.ink }}>
+                <span style={{ fontSize: 16, fontWeight: 900 }}>{i + 1}. {x.name} ↗</span>
+                {ip && <span style={{ fontSize: 12, fontWeight: 900, color: ip.skipped ? "#8A5A00" : "#13804A", background: ip.skipped ? "#FFF6E3" : "#E6F4EA", borderRadius: 8, padding: "2px 6px", alignSelf: "flex-start" }}>{planTag(ip)}</span>}
+                <span style={{ fontSize: 13 }}>{x.n ? "⭐ " + x.rating.toFixed(1) + "（" + x.n.toLocaleString() + " 則評論）" : "尚無評分"}・{x.type || "店家"}・{x.km.toFixed(1)} km</span>
+              </a>
+              {ip && ip.skipped ? (
+                <button onClick={() => { haptic(); if (window.__planToggleSkip) { window.__planToggleSkip(ip.sid); setList((l) => [...(l || [])]); window.__metroToast && window.__metroToast(`已還原到 Day ${ip.di + 1}`); } }}
+                  style={{ flexShrink: 0, minHeight: 42, padding: "0 14px", borderRadius: 21, border: "2px solid #E89B00", background: "#fff", color: "#8A5A00", fontWeight: 900, fontFamily: "inherit", fontSize: 13 }}>↩︎ 還原</button>
+              ) : (
+                <button onClick={() => {
+                    haptic();
+                    if (inAct && !window.confirm(planTag(ip) + "\n還要再加一次嗎？")) return;
+                    const here = window.__planAll && window.__planAll().find((y) => y.sid === spot.sid && !y.skipped);
+                    if (!here || !window.__planInsert) { window.__metroToast && window.__metroToast("找不到這一站，請從「➕ 加一站」加入"); return; }
+                    const dayId = window.RAW_KML_DATA[here.di].dayId;
+                    window.__planInsert(dayId, { sid: "c" + Date.now(), name: "⭐ " + x.name, lat: x.lat, lon: x.lon, desc: (x.type || "") + "（從附近熱點加入）", defaultStay: "40 min", mapCode: "", ticket: { adult: 0, child: 0 } }, spot.sid);
+                    setList((l) => [...(l || [])]);
+                    window.__metroToast && window.__metroToast(`已加入 Day ${here.di + 1}：插在「${metroShort(spot.name)}」之後，停留 40 分`);
+                  }}
+                  style={{ flexShrink: 0, minHeight: 42, padding: "0 14px", borderRadius: 21, border: 0, background: inAct ? "#B8B2A7" : METRO.ink, color: "#fff", fontWeight: 900, fontFamily: "inherit", fontSize: 13 }}>{inAct ? "已排入" : "＋ 加入"}</button>
+              )}
+            </div>
+            );
+          })}
           <button onClick={() => { if (window.confirm("要刪除這支手機上儲存的金鑰嗎？")) { hotSet("gPlacesKey", null); setKey(""); setList(null); } }} style={{ minHeight: 40, borderRadius: 12, border: `1px solid ${METRO.line}`, background: "#fff", color: METRO.sub, fontFamily: "inherit", fontSize: 13 }}>⚙️ 更換／刪除金鑰</button>
         </>
       )}
@@ -7604,6 +7624,8 @@ function App() {
   };
   const mergeCustom = (day) => composeDay(day).filter((x) => !x.skipped);
   window.__planAll = () => window.RAW_KML_DATA.flatMap((d, di) => { let n = 0; return composeDay(d).map((x) => ({ ...x, di, n: x.skipped ? null : ++n })); });
+  window.__planInsert = (dayId, spot, afterSid) => insertSpotAt(dayId, spot, afterSid);
+  window.__planToggleSkip = (sid) => toggleSkip(sid);
   const setDayOrder = (dayId, sids) => setOrderMap((p) => ({ ...p, [dayId]: sids }));
   const toggleSkip = (sid) => setSkipMap((p) => { const n = { ...p }; if (n[sid]) delete n[sid]; else n[sid] = true; return n; });
   // 拖曳：把 sid 移到 beforeSid 之前（beforeSid 為 null＝移到最後一個可移動位置，即飯店之前）
